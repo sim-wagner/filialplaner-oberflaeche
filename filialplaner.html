@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="fassung" content="2026-11-21-1">
+<meta name="fassung" content="2026-12-12-1">
 <title>Filialplaner</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -311,7 +311,7 @@ table.plan .ue-null{color:var(--info-schrift)}
 table.plan .ue-aend{font-size:.62rem;font-weight:700}
 .ue-ende{color:var(--ink);font-weight:800}
 
-.foot{margin-top:22px;color:var(--muted);font-size:.74rem;font-weight:500;text-align:center}
+.foot{margin-top:22px;color:var(--muted);font-size:.74rem;font-weight:500;text-align:center;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 .fassungshinweis{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));
   z-index:60;background:var(--voll);color:var(--auf-voll);border-radius:999px;padding:10px 18px;font-size:.8rem;
   font-weight:600;box-shadow:var(--shadow-l);max-width:min(92vw,460px);text-align:center}
@@ -429,6 +429,8 @@ details.aufklapp[open] summary{margin-bottom:10px}
 .markierungskasten{border:1px solid #F4B4AE;background:var(--rot-soft);border-radius:10px;padding:9px 12px;margin:-4px 0 16px;
   display:flex;flex-direction:column;gap:4px}
 .mk-zeile{display:flex;gap:8px;align-items:center;font-size:.84rem;font-weight:600;color:var(--ink)}
+.mk-text{flex:1;min-width:0}
+.mk-zeile .mk-ok{flex:none;min-height:30px;padding:3px 10px;font-size:.74rem;background:none}
 .mk-punkt{width:9px;height:9px;border-radius:50%;background:var(--zutun);flex:none}
 .mk-zeile.neu .mk-punkt{background:var(--info)}
 
@@ -825,10 +827,25 @@ body{--oben:calc(5px + var(--band,0px));--kopf:0px}
 .karte-kopf h2{font-size:1.08rem}
 .zutun .karte-kopf,.heute .karte-kopf{margin-bottom:8px;justify-content:space-between}
 .zt-liste,.ht-liste{display:flex;flex-direction:column}
-.zt-zeile{display:flex;align-items:center;gap:11px;width:100%;min-height:52px;padding:9px 2px;border:0;border-top:1px solid var(--line-2);
+.zt-zeile{display:flex;align-items:center;gap:8px;border-top:1px solid var(--line-2)}
+.zt-haupt{display:flex;align-items:center;gap:11px;flex:1;min-width:0;min-height:52px;padding:9px 2px;border:0;
   background:none;font:inherit;color:var(--ink);text-align:left;cursor:pointer}
 .zt-liste > .zt-zeile:first-child{border-top:0}
-.zt-zeile:hover .zt-tun{text-decoration:underline}
+.zt-haupt:hover .zt-tun{text-decoration:underline}
+/* „Verstanden“: nimmt die Meldung weg, bis sich an ihr etwas ändert */
+.zt-ok{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex:none;min-height:34px;padding:5px 10px;border:1px solid var(--line);
+  border-radius:999px;background:none;font:inherit;font-size:.74rem;font-weight:700;color:var(--muted);cursor:pointer}
+.zt-ok:hover{color:var(--ink);border-color:var(--ink)}
+.zt-ok .sym{width:15px;height:15px}
+.zt-bestaetigt{display:flex;align-items:center;gap:8px;margin:0;padding:10px 2px 2px;border-top:1px solid var(--line-2);
+  font-size:.78rem;font-weight:600;color:var(--muted)}
+.zt-bestaetigt button{border:0;background:none;padding:4px 0;font:inherit;font-weight:700;color:var(--link);cursor:pointer;text-decoration:underline}
+/* In einer schmalen Karte nur das Zeichen — sonst bräche der Text der Meldung in drei Zeilen */
+.zt-liste{container-type:inline-size}
+@container (max-width:460px){
+  .zt-ok{min-width:40px;min-height:40px;padding:0}
+  .zt-ok span{display:none}
+}
 .zt-punkt{width:10px;height:10px;border-radius:50%;background:var(--zutun);flex:none}
 .zt-zeile.neu .zt-punkt{background:none;box-shadow:inset 0 0 0 2.5px var(--info)}
 .zt-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:1px}
@@ -1510,7 +1527,9 @@ const REGELN = Object.freeze({
   // Archiv: so lange bleibt eine abgelaufene Woche, ab wann wird vorher gewarnt (Wochen)
   archivWochen: 6, archivWarnung: 5,
   // Papierkorb: so lange liegt ein gelöschter Plan, bevor er endgültig weg ist (Tage)
-  papierkorbTage: 14
+  papierkorbTage: 14,
+  // „Verstanden“: so lange bleibt eine bestätigte Meldung weg, auch wenn sie noch offen ist (Tage)
+  verstandenTage: 60
 });
 // Kurzformen, die sich auf das Alter beziehen
 const ruhezeitFuer = minder => minder ? REGELN.ruhezeitJugend : REGELN.ruhezeit;
@@ -3954,11 +3973,28 @@ function archivFaellig(){
   const pruefe = (sl, quelle, art) => {
     const n = wochenZurueck(sl, quelle);
     if (n > ARCHIV_WOCHEN) weg.push({sl, art});
-    else if (n >= ARCHIV_WARNUNG) bald.push({sl, art, wochen: ARCHIV_WOCHEN - n});
+    // gelöscht wird, was älter ist als ARCHIV_WOCHEN — also in so vielen Wochen (bis 12.12.2026 eine zu wenig genannt)
+    else if (n >= ARCHIV_WARNUNG) bald.push({sl, art, wochen: ARCHIV_WOCHEN + 1 - n});
   };
   archivSchluessel().forEach(sl => pruefe(sl, state.plaene, "plan"));
   listenArchivSchluessel().forEach(sl => pruefe(sl, state.listen, "liste"));
   return {bald, weg};
+}
+
+/* Was der Hinweis auf dem Dashboard nennt: nur, worauf noch nicht mit „Verstanden“ geantwortet
+   wurde. Bis 12.12.2026 blieb er nach „Verstanden“ stehen, bis die Woche gelöscht war. Er meldet
+   sich wieder, sobald eine weitere Woche abläuft. */
+function archivOffen(){
+  const gewarnt = state.archivGewarnt || {}, f = archivFaellig();
+  const offen = x => !gewarnt[x.art + ":" + x.sl];
+  return {bald: f.bald.filter(offen), weg: f.weg.filter(offen)};
+}
+// „Verstanden“ bzw. „Jetzt löschen“: alles Genannte gilt als gesehen; was schon zu alt ist, geht gleich
+function archivBestaetigen(){
+  const {bald, weg} = archivOffen();
+  state.archivGewarnt = state.archivGewarnt || {};
+  bald.concat(weg).forEach(x => state.archivGewarnt[x.art + ":" + x.sl] = true);
+  return archivAufraeumen();
 }
 
 // Gelöscht wird nur, worauf vorher einzeln hingewiesen wurde. Wer die App zwei
@@ -9084,6 +9120,11 @@ function normalisiere(s){
   if (!s.phasen) s.phasen = {};
   if (!s.ereignisse) s.ereignisse = [];
   if (!Array.isArray(s.papierkorb)) s.papierkorb = [];
+  // „Verstanden“ gilt nicht ewig: Was nach 60 Tagen noch offen ist, meldet sich wieder (27-markierungen.js)
+  if (s.verstanden){
+    const grenze = new Date(Date.now() - REGELN.verstandenTage * 864e5).toISOString().slice(0, 10);
+    Object.keys(s.verstanden).forEach(k => { if (s.verstanden[k] < grenze) delete s.verstanden[k]; });
+  }
   // Planentwürfe (seit 16.11.2026): was nie freigegeben wurde und zwei Wochen zurückliegt, entfällt
   s.planEntwurf = s.planEntwurf || {};
   { const grenze = wochenSchluessel(new Date(aktuellerMontag().getTime() - 14 * 864e5));
@@ -9183,6 +9224,20 @@ window.appAntwort = (nr, wert) => { const f = _offen[nr]; if (f){ delete _offen[
 // Testfassung: Die App lädt sie aus dem Testkanal und leitet Lesen und Schreiben an eine
 // Kopie der Filialdaten um. Hier gilt zusätzlich: nichts Online-Seitiges, keine Sicherungen.
 const TESTMODUS = inApp && window.appKanal === "test";
+
+/* Werkzeuge für die Entwicklung (seit 12.12.2026): Testfassung und „Assistent trainieren“ gehören
+   nicht zur Anwendung und sind im Alltag unsichtbar. Wer an der App arbeitet, schaltet sie auf
+   seinem Gerät ein: fünfmal schnell auf die Fußzeile tippen (und ebenso wieder aus). */
+const WERKZEUGE = "filialplaner:werkzeuge";
+let werkzeuge = (() => { try { return localStorage.getItem(WERKZEUGE) === "1"; } catch(e){ return false; } })();
+function werkzeugeSchalten(){
+  werkzeuge = !werkzeuge;
+  try { if (werkzeuge) localStorage.setItem(WERKZEUGE, "1"); else localStorage.removeItem(WERKZEUGE); } catch(e){}
+  if (!werkzeuge && ansicht === "training") ansicht = "start";
+  render();
+  // an: der Kasten „Testfassung“ unter „Sicherung“ und die Seite „Assistent trainieren“
+  kurzMelden(werkzeuge ? "Entwicklerwerkzeuge an" : "Entwicklerwerkzeuge aus");
+}
 function appRuf(aktion, daten, wartezeit){
   if (!inApp) return Promise.resolve(null);
   return new Promise(ok => {
@@ -9659,17 +9714,50 @@ if (typeof window.addEventListener === "function"){
    Ziele: planen, aendern, ereignisse, termine, filiale, aufgaben, personal,
           standardwoche, stundenliste, analyse, archiv, sicherung */
 
-// Einmalige Hinweise auf Neuerungen — die Kennung bleibt fest, damit sie nur einmal erscheinen
-const NEUIGKEITEN = [
-  {ziel: "personal", id: "neu:funktionsnamen", text: "Funktionen heißen jetzt „Kassieren“, „Ware verräumen“ und „Bestellen“."},
-  {ziel: "personal", id: "neu:ereignisse-beim-mitarbeiter", text: "Urlaub und Krankheit trägst du jetzt direkt beim Mitarbeiter ein."},
-  {ziel: "personal", id: "neu:funktionen-pae-konto", text: "Neue Funktionen „PÄ“ und „Kontoauszug“ — bei Leitung und Vertretung angehakt."}
-];
+/* Einmalige Hinweise auf Neuerungen: {ziel, id, text, seit: "JJJJ-MM-TT"}. Die Kennung bleibt fest,
+   damit ein Hinweis nur einmal erscheint. Ihn sieht nur, wer die Filiale schon vor der Neuerung
+   angelegt hatte (state.angelegt) — für alle anderen war es nie anders.
+   Die Hinweise aus der Entwicklungszeit (bis 12.12.2026) sind entfernt. */
+const NEUIGKEITEN = [];
 
-function markierungen(){
-  const raus = {}, gesehen = state.gesehen || {};
+/* „Verstanden“ (seit 12.12.2026) — ein Prinzip für alle Meldungen: Bestätigt ist sie weg, überall
+   (Dashboard, Zahlen an den Knöpfen, Kasten oben auf der Seite). Sie kommt wieder, sobald sich an
+   ihr etwas ändert: Gemerkt wird die Kennung samt Text (state.verstanden, je Filiale —
+   {schluessel: "JJJJ-MM-TT"}). Nach REGELN.verstandenTage gilt eine Bestätigung nicht mehr; was
+   dann noch offen ist, meldet sich wieder (normalisiere). */
+function meldungsSchluessel(id, text){
+  let h = 0x811c9dc5;
+  for (const z of String(text)){ h ^= z.codePointAt(0); h = Math.imul(h, 0x01000193) >>> 0; }
+  return id + "#" + h.toString(36);
+}
+const istVerstanden = (id, text) => !!(state.verstanden || {})[meldungsSchluessel(id, text)];
+function verstandenMerken(id, text){
+  (state.verstanden = state.verstanden || {})[meldungsSchluessel(id, text)] = new Date().toISOString().slice(0, 10);
+  sichern();
+}
+// Bestätigte Meldungen wieder zeigen. liste: [{id, text}]
+function verstandenVergessen(liste){
+  liste.forEach(x => { delete (state.verstanden || {})[meldungsSchluessel(x.id, x.text)]; });
+  sichern();
+}
+// Der Knopf dazu: bestätigt und zeichnet neu, ohne dass die Seite springt
+function verstandenKnopf(liste, klasse){
+  const b = el(`<button class="btn ghost small${klasse ? " " + klasse : ""}" type="button">Verstanden</button>`);
+  b.onclick = e => { e.stopPropagation(); [].concat(liste).forEach(x => verstandenMerken(x.id, x.text)); neuZeichnen(); };
+  return b;
+}
+// Dieselbe Meldung steht an zwei Stellen (Dashboard und Tagesansicht) — hier entsteht sie einmal
+const kwMarke = sl => `KW ${kwVon(montagAusSchluessel(sl))}`;
+const markeAufgaben = (sl, x) => ({id: `aufgaben:${sl}:${x.ti}`, text: `${kwMarke(sl)}, ${aufgabenAusserhalbText(x)}`});
+const markePausen = (sl, plan, x) => ({id: `pausen:${sl}:${x.ti}`, text: `${kwMarke(sl)}, ${pausenLueckeText(plan, x)}`});
+
+/* o.alle: auch die bestätigten — für alles, was aus den Markierungen etwas ableitet (welche Woche
+   gemeint ist, ob ein Plan fehlt), und für „wieder zeigen“. */
+function markierungen(o){
+  const raus = {}, gesehen = state.gesehen || {}, alle = !!(o && o.alle);
   const add = (ziel, id, art, text) => {
     if (art === "neu" && gesehen[id]) return;
+    if (!alle && istVerstanden(id, text)) return;
     (raus[ziel] = raus[ziel] || []).push({id, art, text});
   };
 
@@ -9681,8 +9769,10 @@ function markierungen(){
     const a = state.aufgaben[w.id];
     if (a && a.neu) add("aufgaben", "aufgabe:" + w.id, "neu", `Neu: ${w.anzeige || w.name}`);
   });
-  // Neuerungen nur in Filialen, die schon vorher eingerichtet waren
-  if (state.mitarbeiter.length) NEUIGKEITEN.forEach(n => add(n.ziel, n.id, "neu", n.text));
+  // Neuerungen nur in Filialen, die es vorher schon gab (ohne Datum: vor dem 12.12.2026 angelegt)
+  if (state.mitarbeiter.length) NEUIGKEITEN.forEach(n => {
+    if (!state.angelegt || state.angelegt < n.seit) add(n.ziel, n.id, "neu", n.text);
+  });
 
   // Ohne Wiederherstellungscode gibt es keinen Weg zurück, wenn das Kennwort vergessen ist
   if (state.eingerichtet && state.pw && !state.wh) add("sicherung", "wh", "anpassen", "Wiederherstellungscode fürs Kennwort anlegen");
@@ -9692,11 +9782,11 @@ function markierungen(){
   Object.keys(state.plaene || {}).filter(sl => sl >= jetzt).forEach(sl =>
     planKonflikte(sl).forEach(k => add("aendern", `konflikt:${sl}:${k.name}:${k.ti}`, "anpassen", `KW ${kwVon(montagAusSchluessel(sl))}, ${k.text}`)));
   // … und wo sich Pausen überschneiden, sodass kurz niemand kassiert
-  Object.keys(state.plaene || {}).filter(sl => sl >= jetzt).forEach(sl => pausenLuecken(state.plaene[sl]).forEach(x =>
-    add("aendern", `pausen:${sl}:${x.ti}`, "anpassen", `KW ${kwVon(montagAusSchluessel(sl))}, ${pausenLueckeText(state.plaene[sl], x)}`)));
+  Object.keys(state.plaene || {}).filter(sl => sl >= jetzt).forEach(sl => pausenLuecken(state.plaene[sl]).forEach(x => {
+    const m = markePausen(sl, state.plaene[sl], x); add("aendern", m.id, "anpassen", m.text); }));
   // … und wo eine Aufgabe außerhalb ihrer Frist liegt (Ware verdirbt)
-  Object.keys(state.plaene || {}).filter(sl => sl >= jetzt).forEach(sl => aufgabenAusserhalb(state.plaene[sl]).forEach(x =>
-    add("aendern", `aufgaben:${sl}:${x.ti}`, "anpassen", `KW ${kwVon(montagAusSchluessel(sl))}, ${aufgabenAusserhalbText(x)}`)));
+  Object.keys(state.plaene || {}).filter(sl => sl >= jetzt).forEach(sl => aufgabenAusserhalb(state.plaene[sl]).forEach(x => {
+    const m = markeAufgaben(sl, x); add("aendern", m.id, "anpassen", m.text); }));
 
   // Ab Dienstag erinnern: Spätestens Donnerstag soll der Plan der nächsten Woche hängen — vier Tage
   // vorher, wie § 12 TzBfG es für Arbeit auf Abruf verlangt (bis 18.11.2026 erst ab Donnerstag)
@@ -9719,11 +9809,40 @@ function markierungen(){
   return raus;
 }
 
+// Die Lücke an der Kasse in der Tagesansicht. Liegt sie ganz an den Pausen, ist es dieselbe Meldung wie unter „Zu erledigen“.
+function markenKasse(sl, plan, ti){
+  const text = kasseLeer(plan, ti).map(spanneText).join(", ");
+  if (!text) return [];
+  const stand = (state.plaene || {})[sl] || plan;
+  const pausen = pausenLuecken(stand).filter(x => x.ti === ti && x.kasse.map(spanneText).join(", ") === text);
+  return pausen.length ? pausen.map(x => markePausen(sl, stand, x)) : [{id: `kasse:${sl}:${ti}`, text}];
+}
+const markeUeber = (sl, x) => ({id: "ue50:" + sl, text: ueberFuenfzigText(x)});
+
+/* Was gerade bestätigt und deshalb nirgends zu sehen ist → [{id, text}] — für „wieder zeigen“.
+   Dazu gehört auch, was nicht unter „Zu erledigen“ steht: Kasse leer und über 50 % am Plan, der iCloud-Hinweis. */
+function verstandeneMeldungen(){
+  const alle = markierungen({alle: true});
+  const raus = Object.keys(alle).reduce((l, ziel) => l.concat(alle[ziel]), []);
+  const geladen = {};
+  const planZu = sl => sl in geladen ? geladen[sl] : (geladen[sl] = planLaden((state.plaene || {})[sl]));
+  new Set(Object.keys(state.verstanden || {}).map(k => k.slice(0, k.lastIndexOf("#")))).forEach(id => {
+    const [art, sl, ti] = id.split(":");
+    const plan = art === "kasse" || art === "ue50" ? planZu(sl) : null;
+    if (!plan) return;
+    if (art === "kasse") markenKasse(sl, plan, +ti).forEach(m => { if (m.id === id) raus.push(m); });
+    else ueberFuenfzig(plan).forEach(x => raus.push(markeUeber(sl, x)));
+  });
+  if (platzText) raus.push({id: "platz", text: platzText});
+  return raus.filter(x => istVerstanden(x.id, x.text));
+}
+
 // Ein Bereich wurde geöffnet: seine Neuigkeiten gelten als gesehen
 function gesehenMerken(ziel){
-  const neu = (markierungen()[ziel] || []).filter(x => x.art === "neu");
+  const neu = (markierungen({alle: true})[ziel] || []).filter(x => x.art === "neu");
   if (!neu.length) return;
-  markierungsKasten.zuletzt[ziel] = neu;      // einmal noch oben auf der Seite zeigen
+  // einmal noch oben auf der Seite zeigen — außer es wurde schon mit „Verstanden“ weggenommen
+  markierungsKasten.zuletzt[ziel] = neu.filter(x => !istVerstanden(x.id, x.text));
   state.gesehen = state.gesehen || {};
   neu.forEach(x => state.gesehen[x.id] = new Date().toISOString().slice(0, 10));
   sichern();
@@ -9736,8 +9855,14 @@ function markierungsKasten(ziel){
   markierungsKasten.zuletzt[ziel] = [];
   if (!zeigen.length) return null;
   const nurNeu = zeigen.every(x => x.art === "neu");
-  return el(`<div class="markierungskasten${nurNeu ? " neu" : ""}">${zeigen.map(x =>
-    `<div class="mk-zeile ${x.art}"><span class="mk-punkt"></span><span>${esc(x.text)}</span></div>`).join("")}</div>`);
+  const k = el(`<div class="markierungskasten${nurNeu ? " neu" : ""}"></div>`);
+  zeigen.forEach(x => {
+    const z = el(`<div class="mk-zeile ${x.art}"><span class="mk-punkt"></span><span class="mk-text">${esc(x.text)}</span></div>`);
+    // was nur noch dieses eine Mal dasteht (eben gesehen), braucht keinen Knopf
+    if (liste.includes(x)) z.appendChild(verstandenKnopf(x, "mk-ok"));
+    k.appendChild(z);
+  });
+  return k;
 }
 markierungsKasten.zuletzt = {};
 
@@ -9764,9 +9889,11 @@ const NAV = [
     {ziel: "analyse",      sym: "zahlen",  titel: "Analyse"},
     {ziel: "archiv",       sym: "archiv",  titel: "Archiv"},
     {ziel: "papierkorb",   sym: "papierkorb", titel: "Papierkorb"},
-    {ziel: "training",     sym: "funke",  titel: "Assistent trainieren"},
-    {ziel: "sicherung",    sym: "schild",  titel: "Sicherung"}]}
+    {ziel: "sicherung",    sym: "schild",  titel: "Sicherung"},
+    {ziel: "training",     sym: "funke",  titel: "Assistent trainieren", werkzeug: true}]}
 ];
+// Was zur Anwendung gehört — Werkzeuge für die Entwicklung nur, wenn sie eingeschaltet sind
+const navPunkte = g => g.punkte.filter(x => !x.werkzeug || werkzeuge);
 const NAV_PUNKTE = NAV.reduce((a, g) => a.concat(g.punkte), []);
 
 // Die vier Reiter des Telefons; „Mehr“ steht für alles, was keinen eigenen hat
@@ -9805,7 +9932,7 @@ function geheZu(ziel, marke){
   } else if (ziel === "aendern"){
     // die Woche, um die es geht — sonst die gezeigte, sonst die nächste mit Plan
     const plaene = state.plaene || {}, jetzt = wochenSchluessel(aktuellerMontag());
-    const sl = [wocheDer(marke), wocheDer((markierungen().aendern || [])[0]), wochenSchluessel(gezeigt), jetzt]
+    const sl = [wocheDer(marke), wocheDer((markierungen({alle: true}).aendern || [])[0]), wochenSchluessel(gezeigt), jetzt]
       .concat(Object.keys(plaene).filter(x => x >= jetzt).sort()).find(x => x && plaene[x]);
     if (!sl){ alert("Es gibt noch keinen Plan, der sich ändern ließe. Erst einen Plan erstellen."); return; }
     planAendernOeffnen(sl); return;
@@ -9856,7 +9983,7 @@ function navZeichnen(){
     <span class="sl-name"><b>Filialplaner</b><span>N ${esc(state.nr)}${state.ort ? " · " + esc(state.ort) : ""}</span></span></div>`));
   NAV.forEach((g, n) => {
     if (n) leiste.appendChild(el(`<div class="sl-gruppe">${esc(g.titel)}</div>`));
-    g.punkte.forEach(x => {
+    navPunkte(g).forEach(x => {
       const b = el(`<button class="sl-punkt" type="button"${x.ziel === aktiv ? ' aria-current="page"' : ""}>${symbol(x.sym)}
         <span>${esc(x.titel)}</span>${zahlHtml(fuer(x.ziel))}</button>`);
       b.onclick = () => geheZu(x.ziel);
@@ -9888,7 +10015,7 @@ function mehrAnsicht(){
   const marken = markierungen();
   const p = el(`<div class="panel mehr"><div class="head"><h1>Mehr</h1></div></div>`);
   NAV.forEach(g => {
-    const punkte = g.punkte.filter(x => !["start", "personal"].includes(x.ziel));
+    const punkte = navPunkte(g).filter(x => !["start", "personal"].includes(x.ziel));
     const box = el(`<div class="mehr-gruppe"><h3 class="mehr-titel">${esc(g.titel)}</h3><div class="mehr-liste"></div></div>`);
     punkte.forEach(x => {
       const b = el(`<button class="mehr-zeile" type="button">${symbol(x.sym)}<span>${esc(x.titel)}</span>
@@ -9961,7 +10088,7 @@ function render(){
   else if (ansicht === "entwurf")     v.appendChild(planEntwurfAnsicht());
   else if (ansicht === "archiv")      v.appendChild(archivAnsicht());
   else if (ansicht === "papierkorb")  v.appendChild(papierkorbAnsicht());
-  else if (ansicht === "training")    v.appendChild(trainingAnsicht());
+  else if (ansicht === "training")    v.appendChild(werkzeuge ? trainingAnsicht() : startseite());
   else if (ansicht === "sicherung")   v.appendChild(sicherungsAnsicht());
   else if (ansicht === "termine")     v.appendChild(termineAnsicht());
   else if (ansicht === "ereignisse")  v.appendChild(ereignisAnsicht());
@@ -9988,18 +10115,30 @@ function render(){
   window.scrollTo({top:0, behavior:"instant"});
 }
 
-// Meldet die App, dass iCloud eng wird, steht es über der Seite statt nirgends
-let platzGeprueft = 0;
+// Neu zeichnen, ohne dass die Seite nach oben springt (nach „Verstanden“)
+function neuZeichnen(){ const y = window.scrollY; render(); window.scrollTo(0, y); }
 
-async function pruefePlatz(){
-  if (!inApp || Date.now() - platzGeprueft < 20000) return;
-  platzGeprueft = Date.now();
-  const text = await appRuf("hinweis", {});
+// Meldet die App, dass iCloud eng wird, steht es über der Seite statt nirgends — bis „Verstanden“.
+// Ändert sich die Lage (anderer Text), meldet sie sich wieder.
+let platzGeprueft = 0, platzText = "";
+
+// Der letzte bekannte Stand steht sofort da — bis 12.12.2026 verschwand der Hinweis bei jedem Seitenwechsel für 20 Sekunden
+function platzZeigen(){
   const alt = document.getElementById("platzhinweis");
   if (alt) alt.remove();
-  if (!text) return;
-  document.getElementById("view").prepend(el(
-    `<div class="note warn" id="platzhinweis" style="margin-bottom:14px"><span class="ic">!</span><span>${esc(text)}</span></div>`));
+  if (!platzText || !state.nr || ansicht === "anmeldung" || istVerstanden("platz", platzText)) return;
+  const n = el(`<div class="note warn" id="platzhinweis" style="margin-bottom:14px"><span class="ic">!</span><span>${esc(platzText)}
+    <span class="knopfreihe"></span></span></div>`);
+  n.querySelector(".knopfreihe").appendChild(verstandenKnopf({id: "platz", text: platzText}));
+  document.getElementById("view").prepend(n);
+}
+async function pruefePlatz(){
+  if (!inApp) return;
+  platzZeigen();
+  if (Date.now() - platzGeprueft < 20000) return;    // die App wird höchstens alle 20 Sekunden gefragt
+  platzGeprueft = Date.now();
+  platzText = (await appRuf("hinweis", {})) || "";
+  platzZeigen();
 }
 
 // Fußzeile der Schritte — in der Einrichtung mit Überspringen, sonst mit Speichern (bis 18.11.2026 „Fertig“)
@@ -10097,6 +10236,7 @@ function anmeldung(){
     p.querySelector("#anLede").textContent = TEXTE[modus].lede;
     p.querySelector("#los").textContent = TEXTE[modus].knopf;
     p.querySelector("#pwText").textContent = TEXTE[modus].pw;
+    pwF.placeholder = modus === "anmelden" ? "" : "mindestens 4 Zeichen";     // die Vorgabe gilt nur für ein neues Kennwort
     p.querySelector("#wrapPw2").hidden = (modus === "anmelden");
     p.querySelector("#wrapCode").hidden = (modus !== "vergessen");
     p.querySelector("#vergessen").textContent = modus === "vergessen" ? "Zurück zur Anmeldung" : "Kennwort vergessen?";
@@ -10140,6 +10280,7 @@ function anmeldung(){
     if (vorhanden) return fehlerZeigen(`N ${nr} ist bereits angelegt. Melde dich mit dem Kennwort an oder lösche den Bereich unter „Gespeicherte Filialen“.`);
     const frisch = leer();
     frisch.nr = nr; frisch.pw = await hash(nr + ":" + pw);
+    frisch.angelegt = new Date().toISOString().slice(0, 10);
     state = frisch;
     // Der Weg zurück, falls das Kennwort einmal fehlt — wird nur jetzt gezeigt
     const code = await whAnlegen();
@@ -11640,11 +11781,14 @@ function dashboardKarte(marken, mo){
   const zeile = x => {
     const wohin = (NAV_PUNKTE.find(n => n.ziel === x.ziel) || {}).titel || "";
     const tun = x.art === "neu" ? "Ansehen" : x.ziel === "aendern" ? "Lösen" : x.ziel === "planen" && !/^entwurf:/.test(x.id) ? "Erstellen" : "Öffnen";
-    const b = el(`<button class="zt-zeile ${x.art}" type="button"><span class="zt-punkt" aria-hidden="true"></span>
+    // Zwei Wege je Zeile: hin und erledigen — oder „Verstanden“, dann ist sie weg, bis sich etwas ändert
+    const z = el(`<div class="zt-zeile ${x.art}"><button class="zt-haupt" type="button"><span class="zt-punkt" aria-hidden="true"></span>
       <span class="zt-text"><b>${esc(x.text)}</b><span>${x.art === "neu" ? "Neu · " : ""}${esc(wohin)}</span></span>
-      <span class="zt-tun">${tun}${symbol("weiter")}</span></button>`);
-    b.onclick = () => geheZu(x.ziel, x);
-    return b;
+      <span class="zt-tun">${tun}${symbol("weiter")}</span></button>
+      <button class="zt-ok" type="button" title="Verstanden – ausblenden" aria-label="Verstanden: „${esc(x.text)}“ ausblenden">${symbol("haken")}<span>Verstanden</span></button></div>`);
+    z.querySelector(".zt-haupt").onclick = () => geheZu(x.ziel, x);
+    z.querySelector(".zt-ok").onclick = () => { verstandenMerken(x.id, x.text); neuZeichnen(); };
+    return z;
   };
   if (!alle.length) box.appendChild(el(`<p class="zt-leer">${symbol("haken")}<span>Nichts offen.</span></p>`));
   alle.slice(0, 5).forEach(x => box.appendChild(zeile(x)));
@@ -11652,6 +11796,13 @@ function dashboardKarte(marken, mo){
     const d = el(`<details class="zt-rest"><summary>${alle.length - 5} weitere</summary></details>`);
     alle.slice(5).forEach(x => d.appendChild(zeile(x)));
     box.appendChild(d);
+  }
+  // Bestätigtes ist nicht verloren: ein Tipp holt es zurück
+  const bestaetigt = verstandeneMeldungen();
+  if (bestaetigt.length){
+    const v = el(`<p class="zt-bestaetigt"><span>${bestaetigt.length} bestätigt</span><button type="button">wieder zeigen</button></p>`);
+    v.querySelector("button").onclick = () => { verstandenVergessen(bestaetigt); neuZeichnen(); };
+    box.appendChild(v);
   }
 
   const vBox = k.querySelector(".vf-liste");
@@ -11759,18 +11910,28 @@ function planTagesansicht(plan, sl, ti, neu){
   if (notiz) infos.push(["Notiz", notiz]);
   if (infos.length) box.appendChild(el(`<div class="tag-infos">${infos.map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("")}</div>`));
   // Liegt eine Aufgabe außerhalb ihrer Frist, oder steht die Kasse kurz leer: gleich dazu, wo es sich beheben lässt
-  aufgabenAusserhalb(plan).filter(x => x.ti === ti).forEach(x => {
+  // „Verstanden“ nimmt die Meldung hier und im Dashboard weg (dieselbe Kennung) — bis sich an ihr etwas ändert.
+  // Gerechnet wird wie dort am gespeicherten Plan, damit beide Stellen denselben Text bilden.
+  const stand = (state.plaene || {})[sl] || plan;
+  aufgabenAusserhalb(stand).filter(x => x.ti === ti).forEach(x => {
+    const marke = markeAufgaben(sl, x);
+    if (istVerstanden(marke.id, marke.text)) return;
     const n = el(`<div class="note bad"><span class="ic">×</span><span>${esc(aufgabenAusserhalbText(x))}${infoHtml(esc(aufgabenAusserhalbGrund(x)), "Frist")}
       <span class="knopfreihe"><button class="btn small" type="button">In „Plan ändern“ neu legen</button></span></span></div>`);
     n.querySelector("button").onclick = () => planAendernOeffnen(sl);
+    n.querySelector(".knopfreihe").appendChild(verstandenKnopf(marke));
     box.appendChild(n);
   });
   const leer = kasseLeer(plan, ti);
   if (leer.length){
-    const n = el(`<div class="note bad"><span class="ic">×</span><span>Kasse ${esc(leer.map(spanneText).join(", "))} leer.
-      <span class="knopfreihe"><button class="btn small" type="button">In „Plan ändern“ beheben</button></span></span></div>`);
-    n.querySelector("button").onclick = () => planAendernOeffnen(sl);
-    box.appendChild(n);
+    const marken = markenKasse(sl, plan, ti);
+    if (!marken.some(m => istVerstanden(m.id, m.text))){
+      const n = el(`<div class="note bad"><span class="ic">×</span><span>Kasse ${esc(leer.map(spanneText).join(", "))} leer.
+        <span class="knopfreihe"><button class="btn small" type="button">In „Plan ändern“ beheben</button></span></span></div>`);
+      n.querySelector("button").onclick = () => planAendernOeffnen(sl);
+      n.querySelector(".knopfreihe").appendChild(verstandenKnopf(marken));
+      box.appendChild(n);
+    }
   }
   box.appendChild(besetzungsGrafik(plan, ti, e, {mitZeiten: true}));
   return box;
@@ -11816,7 +11977,13 @@ function planKarte(mo, pdfIstHaupt){
     if (Object.keys(geaendert).length) inhalt.appendChild(el(`<div class="legende"><span><i class="geaendert"></i> nach dem Erstellen geändert
       — darunter klein die ursprüngliche Zeit</span></div>`));
     // Überstunden über 50 % des Vertrags: erlaubt, aber ein Hinweis — nur hier, nicht im Aushang
-    ueberFuenfzig(gespeichert).forEach(x => inhalt.appendChild(el(`<div class="note warn"><span class="ic">!</span><span>${esc(ueberFuenfzigText(x))}</span></div>`)));
+    ueberFuenfzig(gespeichert).forEach(x => {
+      const marke = markeUeber(sl, x);
+      if (istVerstanden(marke.id, marke.text)) return;
+      const n = el(`<div class="note warn"><span class="ic">!</span><span>${esc(marke.text)}<span class="knopfreihe"></span></span></div>`);
+      n.querySelector(".knopfreihe").appendChild(verstandenKnopf(marke));
+      inhalt.appendChild(n);
+    });
   }
   if (plan){
     // Drucken, in die Gruppe schicken, aushängen — in der App über „Teilen“
@@ -11860,9 +12027,10 @@ function startseite(o){
   const gespeichert = state.plaene[sl];
   const marken = markierungen();
   // Gelb ist immer der nächste Schritt: erst den Plan erstellen, dann ausgeben
-  const planFehlt = !gespeichert || (marken.planen || []).length > 0;
+  const alleMarken = markierungen({alle: true});       // ob ein Plan fehlt, hängt nicht am „Verstanden“
+  const planFehlt = !gespeichert || (alleMarken.planen || []).length > 0;
   // Wartet ein Entwurf auf die Freigabe, ist das der nächste Schritt — der Knopf führt direkt dorthin
-  const entwurfMarke = (marken.planen || []).find(x => /^entwurf:/.test(x.id));
+  const entwurfMarke = (alleMarken.planen || []).find(x => /^entwurf:/.test(x.id));
   const entwurfKw = entwurfMarke ? kwVon(montagAusSchluessel(entwurfMarke.id.slice(8))) : null;
   const heute = new Date();
 
@@ -12601,7 +12769,7 @@ function sicherungsAnsicht(){
     infoHtml("Sie würden echte und Testdaten vermischen.", "Testfassung")}</p>`));
   else p.querySelector("#knoepfe").appendChild(sicherungsKnoepfe());
   p.querySelector("#orte").before(whKachel());
-  if (inApp) p.querySelector("#orte").before(testfassungKasten());
+  if (inApp && (werkzeuge || TESTMODUS)) p.querySelector("#orte").before(testfassungKasten());
   (async () => {
     const liste = inApp ? await bekannteFilialen() : lokaleFilialen();
     const plaene = Object.keys(state.plaene || {}).length;
@@ -12613,15 +12781,16 @@ function sicherungsAnsicht(){
   return p;
 }
 
-// Der Hinweis, der auf der Startseite steht, solange etwas abzulaufen droht
+// Der Hinweis auf der Startseite, wenn etwas abzulaufen droht — „Verstanden“ nimmt ihn weg (archivOffen)
 function archivHinweis(){
-  const {bald, weg} = archivFaellig();
+  const {bald, weg} = archivOffen();
   if (!bald.length && !weg.length) return null;
   const box = el(`<div class="note warn" style="margin-bottom:14px"><span class="ic">!</span>
     <span><b>Das Archiv wird aufgeräumt.</b>
     ${weg.length ? `${[...new Set(weg.map(x => "KW " + x.sl.slice(-2)))].join(", ")} ${weg.length === 1 ? "ist" : "sind"} älter als ${ARCHIV_WOCHEN} Wochen und
        ${weg.length === 1 ? "wird" : "werden"} mit „Jetzt löschen“ gelöscht. ` : ""}
-    ${bald.length ? (n => `${[...new Set(bald.map(x => "KW " + x.sl.slice(-2)))].join(", ")} in ${n} ${n === 1 ? "Woche" : "Wochen"}. `)(Math.min(...bald.map(x => x.wochen))) : ""}
+    ${bald.length ? ((n, kw) => `${kw.join(", ")} ${kw.length === 1 ? "wird" : "werden"} in ${n} ${n === 1 ? "Woche" : "Wochen"} gelöscht. `)(
+      Math.min(...bald.map(x => x.wochen)), [...new Set(bald.map(x => "KW " + x.sl.slice(-2)))]) : ""}
     Vorher sichern, was du behalten willst.
     <span class="knopfreihe"></span></span></div>`);
   const reihe = box.querySelector(".knopfreihe");
@@ -12629,9 +12798,7 @@ function archivHinweis(){
   sichern.onclick = () => archivSichern();
   const ok = el(`<button class="btn ghost small">${weg.length ? "Jetzt löschen" : "Verstanden"}</button>`);
   ok.onclick = async () => {
-    state.archivGewarnt = state.archivGewarnt || {};
-    bald.concat(weg).forEach(x => state.archivGewarnt[x.art + ":" + x.sl] = true);
-    archivAufraeumen();
+    archivBestaetigen();
     await speichere();
     render();
   };
@@ -12739,9 +12906,9 @@ function archivAnsicht(){
   return p;
 }
 
-/* Neue Funktionen ausprobieren: Testfassung ein- und ausschalten, Testkopie zurücksetzen.
-   Die echten Daten berührt die Testfassung nie — sie arbeitet mit einer Kopie, die nur
-   auf diesem Gerät liegt. */
+/* Werkzeug für die Entwicklung (im Alltag unsichtbar, siehe werkzeuge in 21-speicher.js):
+   Testfassung ein- und ausschalten, Testkopie zurücksetzen. Die echten Daten berührt die
+   Testfassung nie — sie arbeitet mit einer Kopie, die nur auf diesem Gerät liegt. */
 function testfassungKasten(){
   const k = el(`<div class="tile testkasten"><span class="eyebrow">Neue Funktionen ausprobieren${infoHtml(TESTMODUS
       ? "Alles, was du hier änderst, landet nur in der Testkopie auf diesem Gerät. Zurücksetzen holt den echten Stand frisch in die Testkopie — was du in der Testfassung geändert hast, ist dann weg."
@@ -13747,7 +13914,7 @@ function assistentKarte(sl, kurz, eintrag, fertig){
   eintrag.chat = eintrag.chat || [];
   const thema = assistentThema(eintrag);
   const k = el(`<section class="karte assistent"><div class="karte-kopf"><h3>Assistent</h3>
-      <button class="btn ghost small" data-training type="button">Trainieren</button></div>
+      ${werkzeuge ? `<button class="btn ghost small" data-training type="button">Trainieren</button>` : ""}</div>
     ${thema ? `<div class="as-thema"><span>Thema: ${esc(thema)}</span><button class="btn ghost small" data-neu type="button">Neues Thema</button></div>` : ""}
     <form class="chat-eingabe"><input type="text" placeholder="Was soll sich am Plan ändern?" aria-label="Was soll sich am Plan ändern?" autocomplete="off">
       <button class="btn" type="submit" title="senden" aria-label="senden">${symbol("senden")}</button></form>
@@ -13793,7 +13960,7 @@ function assistentKarte(sl, kurz, eintrag, fertig){
     else if (paare.length && !paare[paare.length - 1].antwort) paare[paare.length - 1].antwort = n;
   });
   /* „Falsch verstanden?“: auswählen, was gemeint war — die Antwort wird zurückgenommen und neu gegeben,
-     der Satz ist ab jetzt gelernt. „Etwas anderes …“ merkt sich nur den Wunsch. */
+     der Satz ist ab jetzt gelernt (auf diesem Gerät). „Etwas anderes …“ merkt sich nur den Wunsch. */
   const richtigstellen = paar => {
     const mo = montagDer(kurz.mo), v = assistentVerstehen(paar.frage, mo);
     korrekturDialog({text: paar.frage, v, fertig: e => {
@@ -13802,7 +13969,7 @@ function assistentKarte(sl, kurz, eintrag, fertig){
       if (vorher){ eintrag.aenderungen = vorher.aenderungen; eintrag.kontext = vorher.kontext; }
       eintrag.chat.splice(-2, 2);
       if (e.absicht) return senden(paar.frage, Object.assign({absicht: e.absicht}, e.angaben));
-      eintrag.chat.push({wer: "du", text: paar.frage}, {wer: "assistent", text: `Das kann ich noch nicht — notiert fürs Training: „${e.wunsch}“.`, karten: [], still: [], knoepfe: []});
+      eintrag.chat.push({wer: "du", text: paar.frage}, {wer: "assistent", text: `Das kann ich noch nicht — notiert: „${e.wunsch}“.`, karten: [], still: [], knoepfe: []});
       fertig();
     }});
   };
@@ -13860,7 +14027,8 @@ function assistentKarte(sl, kurz, eintrag, fertig){
   }
   const feld = k.querySelector("input");
   k.querySelector("form").onsubmit = e => { e.preventDefault(); senden(feld.value); };
-  k.querySelector("[data-training]").onclick = () => { sichern(); geheZu("training"); };
+  const trKnopf = k.querySelector("[data-training]");
+  if (trKnopf) trKnopf.onclick = () => { sichern(); geheZu("training"); };
   const neuKnopf = k.querySelector("[data-neu]");
   if (neuKnopf) neuKnopf.onclick = () => { eintrag.kontext = {}; fertig(); };
   assistentFrage = senden;
@@ -13868,11 +14036,13 @@ function assistentKarte(sl, kurz, eintrag, fertig){
 }
 
 // ==== app/48-training.js ====
-/* Assistent trainieren (seit 18.11.2026): richtigstellen, ausprobieren, weitergeben.
+/* Den Assistenten richtigstellen — und, als Werkzeug für die Entwicklung, trainieren.
 
-   Die Auswahl „Was wolltest du?“ gibt es zweimal mit demselben Dialog: unter jeder Antwort des
-   Assistenten („Falsch verstanden?“) und auf der Seite „Assistent trainieren“. Gespeichert wird
-   ein Beispiel ohne Namen (trainingLernen in kern/20-training.js). */
+   Zur Anwendung gehört nur der Dialog „Was wolltest du?“ hinter „Falsch verstanden?“ unter einer
+   Antwort des Assistenten: Gespeichert wird ein Beispiel ohne Namen (trainingLernen in
+   kern/20-training.js), ab dann versteht der Assistent den Satz auf diesem Gerät.
+   Die Seite „Assistent trainieren“ (ausprobieren, Gelerntes ansehen, weitergeben) ist seit
+   12.12.2026 ein Werkzeug für die Entwicklung und im Alltag unsichtbar (werkzeuge in 21-speicher.js). */
 
 /* Dialog „Was wolltest du?“. o: {text, v (was verstanden wurde), titel, fertig(ergebnis)} —
    ergebnis: {absicht | null, angaben, wunsch}. Personen und Tage sind vorausgewählt, wie verstanden. */
@@ -14492,47 +14662,6 @@ async function anbieten(blob, name){
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 2000);
 }
 
-// ==== app/60-beispiel.js ====
-/* Beispielfiliale (erfundene Daten) */
-
-/* ---------------- Beispielfiliale ---------------- */
-function beispiel(){
-  const s = leer();
-  s.nr = "999"; s.ort = "Musterstadt"; s.von = "08:00"; s.bis = "21:00"; s.wechsel = "";
-  const setz = (id,tage,zeit,dauer,pers,art,fVon,fBis) => s.aufgaben[id] =
-    {aktiv:true, tage, zeitArt: art || "fest", zeit, fVon: fVon || "", fBis: fBis || "", dauer, personen:pers};
-  setz("tro", ["di","fr"], "07:30", "3", "2");
-  setz("kue", ["mo","mi","fr"], "07:30", "1.5", "2");
-  setz("tk", ["mi"], "08:00", "2", "1");
-  setz("ff", ["di","do","sa"], "07:30", "1", "1");
-  setz("og", ["mo","mi","fr"], "07:00", "1.5", "2");
-  setz("bake", ["mo","di","mi","do","fr","sa"], "06:30", "1", "1");
-  setz("abend", ["mo","di","mi","do","fr","sa"], "", "0.75", "1", "spanne", "20:30", "21:30");
-  setz("food", ["mo"], "", "2", "2", "egal");
-  setz("non", ["do"], "", "3", "2", "spanne", "08:00", "16:00");
-  s.mitarbeiter = [
-    {name:"Andrea Falk",    typ:"Filialleitung",      geb:"1985-04-12", vertrag:"38.5", lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","foodauf","nonfoodauf","abendprog","bestellung","frueh","spaet"]},
-    {name:"Timo Brand",     typ:"Stellvertretung",    geb:"1991-09-03", vertrag:"30",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","foodauf","nonfoodauf","abendprog","bestellung","frueh","spaet","urlaubsvertretung"]},
-    {name:"Petra Naumann",  typ:"Teilzeit",           geb:"1978-01-27", vertrag:"18",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","foodauf","abendprog","frueh"]},
-    {name:"Silke Roth",     typ:"Teilzeit",           geb:"1983-06-15", vertrag:"14",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","nonfoodauf","abendprog","spaet"]},
-    {name:"Hanna Pilz",     typ:"Aushilfe (Minijob)", geb:"2000-11-08", vertrag:"10",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen"]},
-    {name:"Ellen Krug",     typ:"Aushilfe (Minijob)", geb:"1969-03-22", vertrag:"8",    lehrjahr:null, betrieb:"", qual:["kasse","verraeumen"]},
-    {name:"Nuri Aslan",     typ:"Aushilfe (Minijob)", geb:"2003-07-19", vertrag:"6.5",  lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","nonfoodauf"]},
-    {name:"Lea Sommer",     typ:"Azubi",              geb:"2009-02-14", vertrag:"",    lehrjahr:1,    betrieb:"24", qual:["kasse","verraeumen","foodauf"]},
-    {name:"Kevin Oster",    typ:"Azubi",              geb:"2005-05-30", vertrag:"",    lehrjahr:3,    betrieb:"30", qual:["kasse","verraeumen","foodauf","nonfoodauf","abendprog","frueh"]}
-  ];
-  const woche = (o) => { const w = {}; TAGE.forEach(([k]) => w[k] = o[k] || {von:"", bis:""}); return w; };
-  s.mitarbeiter[0].standard = woche({           // Filialleitung: feste Woche
-    mo:{von:"06:30", bis:"15:00"}, di:{von:"06:30", bis:"15:00"},
-    do:{von:"13:00", bis:"21:30"}, fr:{von:"08:30", bis:"17:00"}, sa:{von:"07:00", bis:"14:00"}});
-  s.mitarbeiter[1].standard = woche({           // Stellvertretung: Gegenschicht
-    mi:{von:"13:00", bis:"21:30"}, do:{von:"13:00", bis:"21:30"},
-    fr:{von:"13:00", bis:"21:30"}, sa:{von:"13:00", bis:"19:30"}});
-  s.budget.stunden = {mo:25.5, di:24.5, mi:27, do:24.5, fr:28, sa:26};
-  s.budget.umsatz  = {mo:13000, di:10800, mi:12000, do:10900, fr:12000, sa:14100};
-  return s;
-}
-
 // ==== app/99-start.js ====
 /* Start */
 
@@ -14542,16 +14671,14 @@ document.getElementById("abmelden").onclick = () => {
   planEntwurf = null; planWoche = null; zeigeWoche = null; listenWoche = null; render();
 };
 
-/* Fußzeile: Bundesland der Filiale (danach richten sich Feiertage und Ladenöffnung), die
-   Fassung der Oberfläche — und nur bei der Beispielfiliale der Hinweis auf erfundene Daten.
-   Früher stand dort immer „Baden-Württemberg · Testversion mit erfundenen Daten“. */
+/* Fußzeile: Bundesland der Filiale (danach richten sich Feiertage und Ladenöffnung) und die
+   Fassung der Oberfläche. */
 function fussZeichnen(){
   const f = document.getElementById("fuss");
   if (!f) return;
   const teile = [];
   if (state.nr && ansicht !== "anmeldung"){
     teile.push((BUNDESLAENDER.find(([k]) => k === landVon()) || [, ""])[1]);
-    if (state.nr === "999" && state.ort === "Musterstadt") teile.push("Beispielfiliale mit erfundenen Daten");
   }
   if (inApp && window.appFassung){
     // 2026-11-06-4 → „Fassung vom 6.11.2026“
@@ -14559,6 +14686,25 @@ function fussZeichnen(){
     teile.push("Fassung " + (t ? "vom " + (+t[3]) + "." + (+t[2]) + "." + t[1] : window.appFassung));
   }
   f.textContent = teile.filter(Boolean).join(" · ");
+}
+
+/* Fünfmal schnell auf die Fußzeile getippt: Werkzeuge für die Entwicklung an oder aus.
+   „pointerup“ statt „click“: Auf dem iPhone kommt bei schnellem Tippen nur der erste Klick an. */
+{ let tipps = [];
+  document.getElementById("fuss").addEventListener("pointerup", () => {
+    const jetzt = Date.now();
+    tipps = tipps.filter(t => jetzt - t < 4000).concat(jetzt);
+    if (tipps.length >= 5){ tipps = []; werkzeugeSchalten(); }
+  });
+}
+
+// Eine kurze Meldung unten, die von selbst wieder geht
+function kurzMelden(text){
+  const alt = document.getElementById("fassungshinweis");
+  if (alt) alt.remove();
+  const h = el(`<div class="fassungshinweis" id="fassungshinweis" role="status">${esc(text)}</div>`);
+  document.body.appendChild(h);
+  setTimeout(() => h.remove(), 8000);
 }
 
 /* Testfassung: ein Band, das man nicht übersehen kann — mit dem Weg zurück */
@@ -14577,12 +14723,7 @@ if (TESTMODUS){
 window.appNeueFassung = function(name){
   // Steht noch niemand mitten in einer Eingabe, gleich neu laden
   if (ansicht === "anmeldung"){ location.reload(); return; }
-  const alt = document.getElementById("fassungshinweis");
-  if (alt) alt.remove();
-  const h = el(`<div class="fassungshinweis" id="fassungshinweis">Neue Fassung ${esc(name)} geladen —
-    beim nächsten Öffnen der App ist sie aktiv.</div>`);
-  document.body.appendChild(h);
-  setTimeout(() => h.remove(), 12000);
+  kurzMelden(`Neue Fassung ${name} geladen — beim nächsten Öffnen der App ist sie aktiv.`);
 };
 
 render();
