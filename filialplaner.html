@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="fassung" content="2026-12-12-1">
+<meta name="fassung" content="2026-12-12-2">
 <title>Filialplaner</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -781,6 +781,9 @@ body{--oben:calc(5px + var(--band,0px));--kopf:0px}
   .wrap{padding:0 14px 64px}
   .topbar-in{padding:9px 14px;flex-wrap:nowrap}
   body.mit-schale #storeChip,body.mit-schale #abmelden{display:none}
+  /* Auch eine kurze Seite füllt den Bildschirm — sonst hängt die Reiterleiste in der App über dem
+     unteren Rand (bis 12.12.2026 ein grauer Streifen darunter, z. B. Papierkorb, Sicherung) */
+  body.mit-schale{min-height:100vh}
   body.mit-schale .wrap{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))}
   body.mit-schale .layout{padding-top:16px}
   body.mit-schale .tableiste{display:grid;grid-template-columns:repeat(4,1fr);position:fixed;left:0;right:0;bottom:0;z-index:40;
@@ -11917,8 +11920,8 @@ function planTagesansicht(plan, sl, ti, neu){
     const marke = markeAufgaben(sl, x);
     if (istVerstanden(marke.id, marke.text)) return;
     const n = el(`<div class="note bad"><span class="ic">×</span><span>${esc(aufgabenAusserhalbText(x))}${infoHtml(esc(aufgabenAusserhalbGrund(x)), "Frist")}
-      <span class="knopfreihe"><button class="btn small" type="button">In „Plan ändern“ neu legen</button></span></span></div>`);
-    n.querySelector("button").onclick = () => planAendernOeffnen(sl);
+      <span class="knopfreihe"><button class="btn small" type="button" data-oeffnen>In „Plan ändern“ neu legen</button></span></span></div>`);
+    n.querySelector("[data-oeffnen]").onclick = () => planAendernOeffnen(sl);        // nicht „der erste Knopf“ — das wäre das „i“
     n.querySelector(".knopfreihe").appendChild(verstandenKnopf(marke));
     box.appendChild(n);
   });
@@ -12005,7 +12008,19 @@ function planKarte(mo, pdfIstHaupt){
   };
   k.querySelector("#wZurueck").onclick = () => springe(-1);
   k.querySelector("#wVor").onclick = () => springe(1);
-  k.querySelector("#wHeute").onclick = () => { zeigeWoche = null; render(); };
+  // „heute“: zur laufenden Woche, in der Tagesansicht auch zum heutigen Tag. Wer schon dort ist, sieht den Knopf
+  // ausgegraut — ein Knopf, der beim Tippen nichts tut, sieht wie ein Fehler aus.
+  const wtHeute = (new Date().getDay() + 6) % 7;                               // 0 = Montag … 6 = Sonntag
+  const tagHeute = wtHeute < 6 ? wtHeute : null;
+  const schonDa = isoVon(mo) === isoVon(aktuellerMontag())
+    && (!plan || planTag === null || tagHeute === null || planTag === tagHeute || !!plan.tage[tagHeute].feiertag);
+  const heuteKnopf = k.querySelector("#wHeute");
+  if (schonDa){ heuteKnopf.disabled = true; heuteKnopf.title = "Das ist die laufende Woche"; }
+  heuteKnopf.onclick = () => {
+    zeigeWoche = null;
+    if (planTag !== null && tagHeute !== null) planTag = tagHeute;
+    render();
+  };
   k.querySelectorAll("[data-ansicht]").forEach(b => b.onclick = () => {
     if (b.dataset.ansicht === "woche") planTag = null;
     else if (planTag === null){
@@ -13393,13 +13408,14 @@ async function whEinloesen(nr, code, neuesKennwort){
 }
 
 /* Den Code zeigen — nur jetzt. Schließen lässt sich das Fenster erst, wenn bestätigt ist,
-   dass er notiert wurde. anlass: neu | ersetzt | sicherung */
+   dass er notiert wurde. anlass: neu (Filiale angelegt) | ersetzt (Kennwort neu gesetzt) |
+   sicherung (neuer Code, der alte gilt nicht mehr) | erster (unter „Sicherung“ zum ersten Mal angelegt) */
 function whZeigen(code, anlass){
   return new Promise(fertig => {
     const inhalt = el(`<div class="wh">
       <h3>Wiederherstellungscode für N ${esc(state.nr)}</h3>
       <p class="hint">${anlass === "ersetzt" ? "Das neue Kennwort gilt. Der alte Code ist damit verbraucht — hier ist der neue."
-        : anlass === "sicherung" ? "Ein früherer Code gilt ab jetzt nicht mehr." : "Die Filiale ist angelegt."}
+        : anlass === "sicherung" ? "Der frühere Code gilt ab jetzt nicht mehr." : anlass === "erster" ? "Der Code ist angelegt." : "Die Filiale ist angelegt."}
         Mit diesem Code setzt du ein neues Kennwort, wenn das alte einmal fehlt.</p>
       <div class="wh-code" aria-label="Wiederherstellungscode">${esc(code)}</div>
       <div class="note warn"><span class="ic">!</span><span>Der Code wird <b>nur jetzt</b> gezeigt. Schreib ihn auf oder druck ihn aus
@@ -13441,11 +13457,13 @@ function whKachel(){
   const k = el(`<div class="wh-kachel"><span class="eyebrow">Kennwort vergessen?</span>
     <h3>Wiederherstellungscode${infoHtml("Mit dem Code lässt sich in der Anmeldung ein neues Kennwort setzen. Ohne Code gibt es keinen Weg zurück. Ist das Blatt verloren, hier einen neuen Code anlegen — der alte gilt dann nicht mehr.", "Wiederherstellungscode")}</h3>
     <p class="wh-stand">${state.wh ? `Angelegt${state.whAm ? " am " + deVon(new Date(state.whAm + "T12:00:00")) : ""}.` : "Noch keiner angelegt."}</p>
-    <button class="btn ${state.wh ? "ghost " : ""}small" type="button">${state.wh ? "Neuen Code anlegen" : "Code anlegen"}</button></div>`);
-  k.querySelector("button").onclick = async () => {
-    if (state.wh && !confirm("Einen neuen Code anlegen? Der bisherige gilt dann nicht mehr.")) return;
+    <button class="btn ${state.wh ? "ghost " : ""}small" type="button" data-anlegen>${state.wh ? "Neuen Code anlegen" : "Code anlegen"}</button></div>`);
+  // Nicht „der erste Knopf“: Das ist das „i“ in der Überschrift — bis 12.12.2026 reagierte „Code anlegen“ deshalb nicht.
+  k.querySelector("[data-anlegen]").onclick = async () => {
+    const gabEs = !!state.wh;
+    if (gabEs && !confirm("Einen neuen Code anlegen? Der bisherige gilt dann nicht mehr.")) return;
     const code = await whAnlegen();
-    await whZeigen(code, "sicherung");
+    await whZeigen(code, gabEs ? "sicherung" : "erster");
     render();
   };
   return k;

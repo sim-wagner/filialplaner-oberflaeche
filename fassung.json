@@ -1,6 +1,6 @@
 {
-  "fassung": "2026-12-12-1",
+  "fassung": "2026-12-12-2",
   "datei": "filialplaner.html",
-  "pruefsumme": "06d6bda64f78eb03daee92eb426c568d977fa59a3a968e1baaac119c219cde14",
-  "hinweis": "Nur noch die Anwendung (Testfassung und „Assistent trainieren“ als unsichtbare Werkzeuge); Meldungen lassen sich mit „Verstanden“ wegnehmen"
+  "pruefsumme": "609f4e28c8987aa7261a62df2a46949b93a82a2603c79c4b7840c356ed191742",
+  "hinweis": "Knöpfe geprüft: „Code anlegen“ und „In Plan ändern neu legen“ wirken wieder, „heute“ springt zum heutigen Tag, Reiterleiste am iPhone sitzt unten"
 }
