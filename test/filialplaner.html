@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="fassung" content="2026-11-18-9-test">
+<meta name="fassung" content="2026-12-12-1-test">
 <title>Filialplaner</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -311,7 +311,7 @@ table.plan .ue-null{color:var(--info-schrift)}
 table.plan .ue-aend{font-size:.62rem;font-weight:700}
 .ue-ende{color:var(--ink);font-weight:800}
 
-.foot{margin-top:22px;color:var(--muted);font-size:.74rem;font-weight:500;text-align:center}
+.foot{margin-top:22px;color:var(--muted);font-size:.74rem;font-weight:500;text-align:center;-webkit-user-select:none;user-select:none}
 .fassungshinweis{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));
   z-index:60;background:var(--voll);color:var(--auf-voll);border-radius:999px;padding:10px 18px;font-size:.8rem;
   font-weight:600;box-shadow:var(--shadow-l);max-width:min(92vw,460px);text-align:center}
@@ -9183,6 +9183,20 @@ window.appAntwort = (nr, wert) => { const f = _offen[nr]; if (f){ delete _offen[
 // Testfassung: Die App lädt sie aus dem Testkanal und leitet Lesen und Schreiben an eine
 // Kopie der Filialdaten um. Hier gilt zusätzlich: nichts Online-Seitiges, keine Sicherungen.
 const TESTMODUS = inApp && window.appKanal === "test";
+
+/* Werkzeuge für die Entwicklung (seit 12.12.2026): Testfassung und „Assistent trainieren“ gehören
+   nicht zur Anwendung und sind im Alltag unsichtbar. Wer an der App arbeitet, schaltet sie auf
+   seinem Gerät ein: fünfmal schnell auf die Fußzeile tippen (und ebenso wieder aus). */
+const WERKZEUGE = "filialplaner:werkzeuge";
+let werkzeuge = (() => { try { return localStorage.getItem(WERKZEUGE) === "1"; } catch(e){ return false; } })();
+function werkzeugeSchalten(){
+  werkzeuge = !werkzeuge;
+  try { if (werkzeuge) localStorage.setItem(WERKZEUGE, "1"); else localStorage.removeItem(WERKZEUGE); } catch(e){}
+  if (!werkzeuge && ansicht === "training") ansicht = "start";
+  render();
+  kurzMelden(werkzeuge ? "Werkzeuge für die Entwicklung sind an — Testfassung unter „Sicherung“, dazu „Assistent trainieren“."
+                       : "Werkzeuge für die Entwicklung sind aus.");
+}
 function appRuf(aktion, daten, wartezeit){
   if (!inApp) return Promise.resolve(null);
   return new Promise(ok => {
@@ -9659,12 +9673,11 @@ if (typeof window.addEventListener === "function"){
    Ziele: planen, aendern, ereignisse, termine, filiale, aufgaben, personal,
           standardwoche, stundenliste, analyse, archiv, sicherung */
 
-// Einmalige Hinweise auf Neuerungen — die Kennung bleibt fest, damit sie nur einmal erscheinen
-const NEUIGKEITEN = [
-  {ziel: "personal", id: "neu:funktionsnamen", text: "Funktionen heißen jetzt „Kassieren“, „Ware verräumen“ und „Bestellen“."},
-  {ziel: "personal", id: "neu:ereignisse-beim-mitarbeiter", text: "Urlaub und Krankheit trägst du jetzt direkt beim Mitarbeiter ein."},
-  {ziel: "personal", id: "neu:funktionen-pae-konto", text: "Neue Funktionen „PÄ“ und „Kontoauszug“ — bei Leitung und Vertretung angehakt."}
-];
+/* Einmalige Hinweise auf Neuerungen: {ziel, id, text, seit: "JJJJ-MM-TT"}. Die Kennung bleibt fest,
+   damit ein Hinweis nur einmal erscheint. Ihn sieht nur, wer die Filiale schon vor der Neuerung
+   angelegt hatte (state.angelegt) — für alle anderen war es nie anders.
+   Die Hinweise aus der Entwicklungszeit (bis 12.12.2026) sind entfernt. */
+const NEUIGKEITEN = [];
 
 function markierungen(){
   const raus = {}, gesehen = state.gesehen || {};
@@ -9681,8 +9694,10 @@ function markierungen(){
     const a = state.aufgaben[w.id];
     if (a && a.neu) add("aufgaben", "aufgabe:" + w.id, "neu", `Neu: ${w.anzeige || w.name}`);
   });
-  // Neuerungen nur in Filialen, die schon vorher eingerichtet waren
-  if (state.mitarbeiter.length) NEUIGKEITEN.forEach(n => add(n.ziel, n.id, "neu", n.text));
+  // Neuerungen nur in Filialen, die es vorher schon gab (ohne Datum: vor dem 12.12.2026 angelegt)
+  if (state.mitarbeiter.length) NEUIGKEITEN.forEach(n => {
+    if (!state.angelegt || state.angelegt < n.seit) add(n.ziel, n.id, "neu", n.text);
+  });
 
   // Ohne Wiederherstellungscode gibt es keinen Weg zurück, wenn das Kennwort vergessen ist
   if (state.eingerichtet && state.pw && !state.wh) add("sicherung", "wh", "anpassen", "Wiederherstellungscode fürs Kennwort anlegen");
@@ -9764,9 +9779,11 @@ const NAV = [
     {ziel: "analyse",      sym: "zahlen",  titel: "Analyse"},
     {ziel: "archiv",       sym: "archiv",  titel: "Archiv"},
     {ziel: "papierkorb",   sym: "papierkorb", titel: "Papierkorb"},
-    {ziel: "training",     sym: "funke",  titel: "Assistent trainieren"},
-    {ziel: "sicherung",    sym: "schild",  titel: "Sicherung"}]}
+    {ziel: "sicherung",    sym: "schild",  titel: "Sicherung"},
+    {ziel: "training",     sym: "funke",  titel: "Assistent trainieren", werkzeug: true}]}
 ];
+// Was zur Anwendung gehört — Werkzeuge für die Entwicklung nur, wenn sie eingeschaltet sind
+const navPunkte = g => g.punkte.filter(x => !x.werkzeug || werkzeuge);
 const NAV_PUNKTE = NAV.reduce((a, g) => a.concat(g.punkte), []);
 
 // Die vier Reiter des Telefons; „Mehr“ steht für alles, was keinen eigenen hat
@@ -9856,7 +9873,7 @@ function navZeichnen(){
     <span class="sl-name"><b>Filialplaner</b><span>N ${esc(state.nr)}${state.ort ? " · " + esc(state.ort) : ""}</span></span></div>`));
   NAV.forEach((g, n) => {
     if (n) leiste.appendChild(el(`<div class="sl-gruppe">${esc(g.titel)}</div>`));
-    g.punkte.forEach(x => {
+    navPunkte(g).forEach(x => {
       const b = el(`<button class="sl-punkt" type="button"${x.ziel === aktiv ? ' aria-current="page"' : ""}>${symbol(x.sym)}
         <span>${esc(x.titel)}</span>${zahlHtml(fuer(x.ziel))}</button>`);
       b.onclick = () => geheZu(x.ziel);
@@ -9888,7 +9905,7 @@ function mehrAnsicht(){
   const marken = markierungen();
   const p = el(`<div class="panel mehr"><div class="head"><h1>Mehr</h1></div></div>`);
   NAV.forEach(g => {
-    const punkte = g.punkte.filter(x => !["start", "personal"].includes(x.ziel));
+    const punkte = navPunkte(g).filter(x => !["start", "personal"].includes(x.ziel));
     const box = el(`<div class="mehr-gruppe"><h3 class="mehr-titel">${esc(g.titel)}</h3><div class="mehr-liste"></div></div>`);
     punkte.forEach(x => {
       const b = el(`<button class="mehr-zeile" type="button">${symbol(x.sym)}<span>${esc(x.titel)}</span>
@@ -9961,7 +9978,7 @@ function render(){
   else if (ansicht === "entwurf")     v.appendChild(planEntwurfAnsicht());
   else if (ansicht === "archiv")      v.appendChild(archivAnsicht());
   else if (ansicht === "papierkorb")  v.appendChild(papierkorbAnsicht());
-  else if (ansicht === "training")    v.appendChild(trainingAnsicht());
+  else if (ansicht === "training")    v.appendChild(werkzeuge ? trainingAnsicht() : startseite());
   else if (ansicht === "sicherung")   v.appendChild(sicherungsAnsicht());
   else if (ansicht === "termine")     v.appendChild(termineAnsicht());
   else if (ansicht === "ereignisse")  v.appendChild(ereignisAnsicht());
@@ -10097,6 +10114,7 @@ function anmeldung(){
     p.querySelector("#anLede").textContent = TEXTE[modus].lede;
     p.querySelector("#los").textContent = TEXTE[modus].knopf;
     p.querySelector("#pwText").textContent = TEXTE[modus].pw;
+    pwF.placeholder = modus === "anmelden" ? "" : "mindestens 4 Zeichen";     // die Vorgabe gilt nur für ein neues Kennwort
     p.querySelector("#wrapPw2").hidden = (modus === "anmelden");
     p.querySelector("#wrapCode").hidden = (modus !== "vergessen");
     p.querySelector("#vergessen").textContent = modus === "vergessen" ? "Zurück zur Anmeldung" : "Kennwort vergessen?";
@@ -10140,6 +10158,7 @@ function anmeldung(){
     if (vorhanden) return fehlerZeigen(`N ${nr} ist bereits angelegt. Melde dich mit dem Kennwort an oder lösche den Bereich unter „Gespeicherte Filialen“.`);
     const frisch = leer();
     frisch.nr = nr; frisch.pw = await hash(nr + ":" + pw);
+    frisch.angelegt = new Date().toISOString().slice(0, 10);
     state = frisch;
     // Der Weg zurück, falls das Kennwort einmal fehlt — wird nur jetzt gezeigt
     const code = await whAnlegen();
@@ -12601,7 +12620,7 @@ function sicherungsAnsicht(){
     infoHtml("Sie würden echte und Testdaten vermischen.", "Testfassung")}</p>`));
   else p.querySelector("#knoepfe").appendChild(sicherungsKnoepfe());
   p.querySelector("#orte").before(whKachel());
-  if (inApp) p.querySelector("#orte").before(testfassungKasten());
+  if (inApp && (werkzeuge || TESTMODUS)) p.querySelector("#orte").before(testfassungKasten());
   (async () => {
     const liste = inApp ? await bekannteFilialen() : lokaleFilialen();
     const plaene = Object.keys(state.plaene || {}).length;
@@ -12739,9 +12758,9 @@ function archivAnsicht(){
   return p;
 }
 
-/* Neue Funktionen ausprobieren: Testfassung ein- und ausschalten, Testkopie zurücksetzen.
-   Die echten Daten berührt die Testfassung nie — sie arbeitet mit einer Kopie, die nur
-   auf diesem Gerät liegt. */
+/* Werkzeug für die Entwicklung (im Alltag unsichtbar, siehe werkzeuge in 21-speicher.js):
+   Testfassung ein- und ausschalten, Testkopie zurücksetzen. Die echten Daten berührt die
+   Testfassung nie — sie arbeitet mit einer Kopie, die nur auf diesem Gerät liegt. */
 function testfassungKasten(){
   const k = el(`<div class="tile testkasten"><span class="eyebrow">Neue Funktionen ausprobieren${infoHtml(TESTMODUS
       ? "Alles, was du hier änderst, landet nur in der Testkopie auf diesem Gerät. Zurücksetzen holt den echten Stand frisch in die Testkopie — was du in der Testfassung geändert hast, ist dann weg."
@@ -13747,7 +13766,7 @@ function assistentKarte(sl, kurz, eintrag, fertig){
   eintrag.chat = eintrag.chat || [];
   const thema = assistentThema(eintrag);
   const k = el(`<section class="karte assistent"><div class="karte-kopf"><h3>Assistent</h3>
-      <button class="btn ghost small" data-training type="button">Trainieren</button></div>
+      ${werkzeuge ? `<button class="btn ghost small" data-training type="button">Trainieren</button>` : ""}</div>
     ${thema ? `<div class="as-thema"><span>Thema: ${esc(thema)}</span><button class="btn ghost small" data-neu type="button">Neues Thema</button></div>` : ""}
     <form class="chat-eingabe"><input type="text" placeholder="Was soll sich am Plan ändern?" aria-label="Was soll sich am Plan ändern?" autocomplete="off">
       <button class="btn" type="submit" title="senden" aria-label="senden">${symbol("senden")}</button></form>
@@ -13793,7 +13812,7 @@ function assistentKarte(sl, kurz, eintrag, fertig){
     else if (paare.length && !paare[paare.length - 1].antwort) paare[paare.length - 1].antwort = n;
   });
   /* „Falsch verstanden?“: auswählen, was gemeint war — die Antwort wird zurückgenommen und neu gegeben,
-     der Satz ist ab jetzt gelernt. „Etwas anderes …“ merkt sich nur den Wunsch. */
+     der Satz ist ab jetzt gelernt (auf diesem Gerät). „Etwas anderes …“ merkt sich nur den Wunsch. */
   const richtigstellen = paar => {
     const mo = montagDer(kurz.mo), v = assistentVerstehen(paar.frage, mo);
     korrekturDialog({text: paar.frage, v, fertig: e => {
@@ -13802,7 +13821,7 @@ function assistentKarte(sl, kurz, eintrag, fertig){
       if (vorher){ eintrag.aenderungen = vorher.aenderungen; eintrag.kontext = vorher.kontext; }
       eintrag.chat.splice(-2, 2);
       if (e.absicht) return senden(paar.frage, Object.assign({absicht: e.absicht}, e.angaben));
-      eintrag.chat.push({wer: "du", text: paar.frage}, {wer: "assistent", text: `Das kann ich noch nicht — notiert fürs Training: „${e.wunsch}“.`, karten: [], still: [], knoepfe: []});
+      eintrag.chat.push({wer: "du", text: paar.frage}, {wer: "assistent", text: `Das kann ich noch nicht — notiert: „${e.wunsch}“.`, karten: [], still: [], knoepfe: []});
       fertig();
     }});
   };
@@ -13860,7 +13879,8 @@ function assistentKarte(sl, kurz, eintrag, fertig){
   }
   const feld = k.querySelector("input");
   k.querySelector("form").onsubmit = e => { e.preventDefault(); senden(feld.value); };
-  k.querySelector("[data-training]").onclick = () => { sichern(); geheZu("training"); };
+  const trKnopf = k.querySelector("[data-training]");
+  if (trKnopf) trKnopf.onclick = () => { sichern(); geheZu("training"); };
   const neuKnopf = k.querySelector("[data-neu]");
   if (neuKnopf) neuKnopf.onclick = () => { eintrag.kontext = {}; fertig(); };
   assistentFrage = senden;
@@ -13868,11 +13888,13 @@ function assistentKarte(sl, kurz, eintrag, fertig){
 }
 
 // ==== app/48-training.js ====
-/* Assistent trainieren (seit 18.11.2026): richtigstellen, ausprobieren, weitergeben.
+/* Den Assistenten richtigstellen — und, als Werkzeug für die Entwicklung, trainieren.
 
-   Die Auswahl „Was wolltest du?“ gibt es zweimal mit demselben Dialog: unter jeder Antwort des
-   Assistenten („Falsch verstanden?“) und auf der Seite „Assistent trainieren“. Gespeichert wird
-   ein Beispiel ohne Namen (trainingLernen in kern/20-training.js). */
+   Zur Anwendung gehört nur der Dialog „Was wolltest du?“ hinter „Falsch verstanden?“ unter einer
+   Antwort des Assistenten: Gespeichert wird ein Beispiel ohne Namen (trainingLernen in
+   kern/20-training.js), ab dann versteht der Assistent den Satz auf diesem Gerät.
+   Die Seite „Assistent trainieren“ (ausprobieren, Gelerntes ansehen, weitergeben) ist seit
+   12.12.2026 ein Werkzeug für die Entwicklung und im Alltag unsichtbar (werkzeuge in 21-speicher.js). */
 
 /* Dialog „Was wolltest du?“. o: {text, v (was verstanden wurde), titel, fertig(ergebnis)} —
    ergebnis: {absicht | null, angaben, wunsch}. Personen und Tage sind vorausgewählt, wie verstanden. */
@@ -14492,47 +14514,6 @@ async function anbieten(blob, name){
   setTimeout(() => { URL.revokeObjectURL(url); a.remove(); }, 2000);
 }
 
-// ==== app/60-beispiel.js ====
-/* Beispielfiliale (erfundene Daten) */
-
-/* ---------------- Beispielfiliale ---------------- */
-function beispiel(){
-  const s = leer();
-  s.nr = "999"; s.ort = "Musterstadt"; s.von = "08:00"; s.bis = "21:00"; s.wechsel = "";
-  const setz = (id,tage,zeit,dauer,pers,art,fVon,fBis) => s.aufgaben[id] =
-    {aktiv:true, tage, zeitArt: art || "fest", zeit, fVon: fVon || "", fBis: fBis || "", dauer, personen:pers};
-  setz("tro", ["di","fr"], "07:30", "3", "2");
-  setz("kue", ["mo","mi","fr"], "07:30", "1.5", "2");
-  setz("tk", ["mi"], "08:00", "2", "1");
-  setz("ff", ["di","do","sa"], "07:30", "1", "1");
-  setz("og", ["mo","mi","fr"], "07:00", "1.5", "2");
-  setz("bake", ["mo","di","mi","do","fr","sa"], "06:30", "1", "1");
-  setz("abend", ["mo","di","mi","do","fr","sa"], "", "0.75", "1", "spanne", "20:30", "21:30");
-  setz("food", ["mo"], "", "2", "2", "egal");
-  setz("non", ["do"], "", "3", "2", "spanne", "08:00", "16:00");
-  s.mitarbeiter = [
-    {name:"Andrea Falk",    typ:"Filialleitung",      geb:"1985-04-12", vertrag:"38.5", lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","foodauf","nonfoodauf","abendprog","bestellung","frueh","spaet"]},
-    {name:"Timo Brand",     typ:"Stellvertretung",    geb:"1991-09-03", vertrag:"30",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","foodauf","nonfoodauf","abendprog","bestellung","frueh","spaet","urlaubsvertretung"]},
-    {name:"Petra Naumann",  typ:"Teilzeit",           geb:"1978-01-27", vertrag:"18",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","foodauf","abendprog","frueh"]},
-    {name:"Silke Roth",     typ:"Teilzeit",           geb:"1983-06-15", vertrag:"14",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","nonfoodauf","abendprog","spaet"]},
-    {name:"Hanna Pilz",     typ:"Aushilfe (Minijob)", geb:"2000-11-08", vertrag:"10",   lehrjahr:null, betrieb:"", qual:["kasse","verraeumen"]},
-    {name:"Ellen Krug",     typ:"Aushilfe (Minijob)", geb:"1969-03-22", vertrag:"8",    lehrjahr:null, betrieb:"", qual:["kasse","verraeumen"]},
-    {name:"Nuri Aslan",     typ:"Aushilfe (Minijob)", geb:"2003-07-19", vertrag:"6.5",  lehrjahr:null, betrieb:"", qual:["kasse","verraeumen","nonfoodauf"]},
-    {name:"Lea Sommer",     typ:"Azubi",              geb:"2009-02-14", vertrag:"",    lehrjahr:1,    betrieb:"24", qual:["kasse","verraeumen","foodauf"]},
-    {name:"Kevin Oster",    typ:"Azubi",              geb:"2005-05-30", vertrag:"",    lehrjahr:3,    betrieb:"30", qual:["kasse","verraeumen","foodauf","nonfoodauf","abendprog","frueh"]}
-  ];
-  const woche = (o) => { const w = {}; TAGE.forEach(([k]) => w[k] = o[k] || {von:"", bis:""}); return w; };
-  s.mitarbeiter[0].standard = woche({           // Filialleitung: feste Woche
-    mo:{von:"06:30", bis:"15:00"}, di:{von:"06:30", bis:"15:00"},
-    do:{von:"13:00", bis:"21:30"}, fr:{von:"08:30", bis:"17:00"}, sa:{von:"07:00", bis:"14:00"}});
-  s.mitarbeiter[1].standard = woche({           // Stellvertretung: Gegenschicht
-    mi:{von:"13:00", bis:"21:30"}, do:{von:"13:00", bis:"21:30"},
-    fr:{von:"13:00", bis:"21:30"}, sa:{von:"13:00", bis:"19:30"}});
-  s.budget.stunden = {mo:25.5, di:24.5, mi:27, do:24.5, fr:28, sa:26};
-  s.budget.umsatz  = {mo:13000, di:10800, mi:12000, do:10900, fr:12000, sa:14100};
-  return s;
-}
-
 // ==== app/99-start.js ====
 /* Start */
 
@@ -14542,16 +14523,14 @@ document.getElementById("abmelden").onclick = () => {
   planEntwurf = null; planWoche = null; zeigeWoche = null; listenWoche = null; render();
 };
 
-/* Fußzeile: Bundesland der Filiale (danach richten sich Feiertage und Ladenöffnung), die
-   Fassung der Oberfläche — und nur bei der Beispielfiliale der Hinweis auf erfundene Daten.
-   Früher stand dort immer „Baden-Württemberg · Testversion mit erfundenen Daten“. */
+/* Fußzeile: Bundesland der Filiale (danach richten sich Feiertage und Ladenöffnung) und die
+   Fassung der Oberfläche. */
 function fussZeichnen(){
   const f = document.getElementById("fuss");
   if (!f) return;
   const teile = [];
   if (state.nr && ansicht !== "anmeldung"){
     teile.push((BUNDESLAENDER.find(([k]) => k === landVon()) || [, ""])[1]);
-    if (state.nr === "999" && state.ort === "Musterstadt") teile.push("Beispielfiliale mit erfundenen Daten");
   }
   if (inApp && window.appFassung){
     // 2026-11-06-4 → „Fassung vom 6.11.2026“
@@ -14559,6 +14538,24 @@ function fussZeichnen(){
     teile.push("Fassung " + (t ? "vom " + (+t[3]) + "." + (+t[2]) + "." + t[1] : window.appFassung));
   }
   f.textContent = teile.filter(Boolean).join(" · ");
+}
+
+/* Fünfmal schnell auf die Fußzeile getippt: Werkzeuge für die Entwicklung an oder aus */
+{ let tipps = [];
+  document.getElementById("fuss").addEventListener("click", () => {
+    const jetzt = Date.now();
+    tipps = tipps.filter(t => jetzt - t < 2500).concat(jetzt);
+    if (tipps.length >= 5){ tipps = []; werkzeugeSchalten(); }
+  });
+}
+
+// Eine kurze Meldung unten, die von selbst wieder geht
+function kurzMelden(text){
+  const alt = document.getElementById("fassungshinweis");
+  if (alt) alt.remove();
+  const h = el(`<div class="fassungshinweis" id="fassungshinweis" role="status">${esc(text)}</div>`);
+  document.body.appendChild(h);
+  setTimeout(() => h.remove(), 8000);
 }
 
 /* Testfassung: ein Band, das man nicht übersehen kann — mit dem Weg zurück */
@@ -14577,12 +14574,7 @@ if (TESTMODUS){
 window.appNeueFassung = function(name){
   // Steht noch niemand mitten in einer Eingabe, gleich neu laden
   if (ansicht === "anmeldung"){ location.reload(); return; }
-  const alt = document.getElementById("fassungshinweis");
-  if (alt) alt.remove();
-  const h = el(`<div class="fassungshinweis" id="fassungshinweis">Neue Fassung ${esc(name)} geladen —
-    beim nächsten Öffnen der App ist sie aktiv.</div>`);
-  document.body.appendChild(h);
-  setTimeout(() => h.remove(), 12000);
+  kurzMelden(`Neue Fassung ${name} geladen — beim nächsten Öffnen der App ist sie aktiv.`);
 };
 
 render();
