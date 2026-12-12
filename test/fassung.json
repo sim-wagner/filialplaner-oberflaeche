@@ -1,6 +1,6 @@
 {
-  "fassung": "2026-12-12-2-test",
+  "fassung": "2026-12-12-3-test",
   "datei": "filialplaner.html",
-  "pruefsumme": "acf071754dbf08e07806cc52fcc43ece7f27579b238ab91839e7cc10418c7a82",
-  "hinweis": "Nur noch die Anwendung: Testfassung und „Assistent trainieren“ als unsichtbare Werkzeuge, ohne Beispielfiliale und alte Neuigkeiten"
+  "pruefsumme": "15145e791eb67d496d32067b9dfdcb0ea0e7fdefc13742b35c3139ef209e0665",
+  "hinweis": "Meldungen lassen sich mit „Verstanden“ wegnehmen; Archiv-Hinweis bleibt nach „Verstanden“ weg"
 }
