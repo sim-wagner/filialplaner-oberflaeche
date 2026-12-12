@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="fassung" content="2026-12-12-1-test">
+<meta name="fassung" content="2026-12-12-2-test">
 <title>Filialplaner</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -311,7 +311,7 @@ table.plan .ue-null{color:var(--info-schrift)}
 table.plan .ue-aend{font-size:.62rem;font-weight:700}
 .ue-ende{color:var(--ink);font-weight:800}
 
-.foot{margin-top:22px;color:var(--muted);font-size:.74rem;font-weight:500;text-align:center;-webkit-user-select:none;user-select:none}
+.foot{margin-top:22px;color:var(--muted);font-size:.74rem;font-weight:500;text-align:center;-webkit-user-select:none;user-select:none;touch-action:manipulation}
 .fassungshinweis{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));
   z-index:60;background:var(--voll);color:var(--auf-voll);border-radius:999px;padding:10px 18px;font-size:.8rem;
   font-weight:600;box-shadow:var(--shadow-l);max-width:min(92vw,460px);text-align:center}
@@ -9194,8 +9194,8 @@ function werkzeugeSchalten(){
   try { if (werkzeuge) localStorage.setItem(WERKZEUGE, "1"); else localStorage.removeItem(WERKZEUGE); } catch(e){}
   if (!werkzeuge && ansicht === "training") ansicht = "start";
   render();
-  kurzMelden(werkzeuge ? "Werkzeuge für die Entwicklung sind an — Testfassung unter „Sicherung“, dazu „Assistent trainieren“."
-                       : "Werkzeuge für die Entwicklung sind aus.");
+  // an: der Kasten „Testfassung“ unter „Sicherung“ und die Seite „Assistent trainieren“
+  kurzMelden(werkzeuge ? "Entwicklerwerkzeuge an" : "Entwicklerwerkzeuge aus");
 }
 function appRuf(aktion, daten, wartezeit){
   if (!inApp) return Promise.resolve(null);
@@ -14540,11 +14540,12 @@ function fussZeichnen(){
   f.textContent = teile.filter(Boolean).join(" · ");
 }
 
-/* Fünfmal schnell auf die Fußzeile getippt: Werkzeuge für die Entwicklung an oder aus */
+/* Fünfmal schnell auf die Fußzeile getippt: Werkzeuge für die Entwicklung an oder aus.
+   „pointerup“ statt „click“: Auf dem iPhone kommt bei schnellem Tippen nur der erste Klick an. */
 { let tipps = [];
-  document.getElementById("fuss").addEventListener("click", () => {
+  document.getElementById("fuss").addEventListener("pointerup", () => {
     const jetzt = Date.now();
-    tipps = tipps.filter(t => jetzt - t < 2500).concat(jetzt);
+    tipps = tipps.filter(t => jetzt - t < 4000).concat(jetzt);
     if (tipps.length >= 5){ tipps = []; werkzeugeSchalten(); }
   });
 }
