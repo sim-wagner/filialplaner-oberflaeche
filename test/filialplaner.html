@@ -3,7 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="fassung" content="2026-12-12-4-test">
+<meta name="fassung" content="2026-12-14-1-test">
 <title>Filialplaner</title>
 <link rel="stylesheet" href="fonts.css">
 <style>
@@ -276,6 +276,29 @@ table.plan td.stunden{background:var(--surface-2)}
 .phasenkarte span{font-size:.74rem;color:var(--muted)}
 .phasenkarte:has(input:checked){border-color:var(--voll);background:var(--ton-50)}
 .phasendetail{margin-top:12px;display:flex;flex-direction:column;gap:8px}
+/* 1:0-Besetzung (seit 14.12.2026): Wahl und Zeiten unter „Filiale“, Karte im Entwurf */
+.eins-wahl{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:640px){.eins-wahl{grid-template-columns:1fr}}
+.eins-liste{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+.eins-zeile{display:grid;grid-template-columns:minmax(104px,.7fr) minmax(104px,.7fr) minmax(150px,1fr) auto;gap:10px 12px;
+  align-items:end;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.eins-zeile .days{grid-column:1/-1;margin:0}
+.eins-zeile label.f{margin:0;min-width:0}
+.eins-zeile .eins-fehlt{grid-column:1/-1;margin:0;font-size:.78rem;font-weight:600;color:var(--bad)}
+.eins-zeile .eins-fehlt:empty{display:none}
+@media(max-width:560px){
+  .eins-zeile{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .eins-zeile label.f:has(select){grid-column:1/-1}
+  .eins-zeile [data-weg]{justify-self:start}
+}
+.eins-knoepfe{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.eins-summe{margin-top:10px}
+.eins-summe:empty{display:none}
+.eins-regel summary{cursor:pointer;padding:6px 0;font-size:.84rem;font-weight:600;color:var(--ton-900)}
+.eins-regel[open] summary{margin-bottom:2px}
+.karte.eins [data-offen]:empty{display:none}
+.eins-stand{display:inline-block;margin-left:6px;font-size:.76rem;font-weight:600;color:var(--muted)}
+.eins-stand.offen{color:var(--bad)}
 .phasendetail .switch input[type=radio]{width:16px;height:16px}
 input.kurzzahl{width:70px;padding:4px 6px;font:inherit;text-align:right}
 .tag.phase{background:var(--warn-soft, #FFF4E5);border-color:var(--warn);color:var(--warn);vertical-align:middle}
@@ -1484,7 +1507,8 @@ window.onerror = function(m, q, z){
    Zeiten in Stunden, wo nicht anders vermerkt. */
 const REGELN = Object.freeze({
   // Besetzung (Hausregel)
-  mindestBesetzung: 2,        // immer zwei Personen gleichzeitig im Laden, eine an der Kasse
+  mindestBesetzung: 2,        // zwei Personen gleichzeitig im Laden, eine an der Kasse — die Empfehlung;
+                              // wann eine reicht (1:0-Besetzung), stellt die Filiale ein: state.eins, kern/05-planer.js
   // Die Filialleitung steht im Normalfall nicht an der Kasse — nur, wenn es nicht anders geht:
   // Die Aufgaben auf der Fläche sind wichtiger und anspruchsvoller. Umgesetzt im Optimierer
   // (leitungKasse), in der Wahl des einfachen Planers und in der Einteilung des Tages.
@@ -2081,9 +2105,13 @@ function aufgabenAmTag(tag, tagVon, tagBis, vorgabe){
   // dazu die Kasse — und nie weniger als die Mindestbesetzung
   const last = {};
   const offen = m => m >= tagVon && m < tagBis;
+  // Zu den Zeiten mit 1:0-Besetzung reicht eine Person, solange höchstens eine Ein-Personen-Aufgabe
+  // läuft (personenBedarf) — Aufgaben für zwei rücken deshalb, wenn sie können, aus diesen Zeiten heraus
+  const eins = einsWochentag(tag);
   const bedarfBei = (m, extra) => {
     const auf = (last[m] || 0) + extra;
-    return offen(m) ? Math.max(MIN_BESETZUNG, auf + 1) : auf;
+    if (!offen(m)) return auf;
+    return auf <= 1 && eins(m - m % 30) ? 1 : Math.max(MIN_BESETZUNG, auf + 1);
   };
   const eintragen = a => { for (let m = a.von; m < a.bis; m += SL) last[m] = (last[m] || 0) + a.pers; };
   // Kosten einer Lage: jede zusätzliche Person zählt umso mehr, je mehr schon da sind —
@@ -2171,7 +2199,13 @@ function auswertung(){
   const offenBekannt = hatZeit(state.von) && hatZeit(state.bis);
   const von = minuten(state.von), bis = minuten(state.bis);
   const offenH = offenBekannt ? Math.max(0, (bis - von) / 60) : null;
-  const grund  = offenH === null ? null : offenH * MIN_BESETZUNG * OEFFNUNGSTAGE;
+  // Zeiten mit 1:0-Besetzung (Regeln unter „Filiale“) brauchen nur eine Person
+  let einsH = 0;
+  if (offenBekannt) TAGE.forEach(([k]) => {
+    const eins = einsWochentag(k);
+    for (let m = Math.ceil(von / 30) * 30; m + 30 <= bis; m += 30) if (eins(m)) einsH += 0.5;
+  });
+  const grund  = offenH === null ? null : offenH * MIN_BESETZUNG * OEFFNUNGSTAGE - einsH;
 
   const frueheste = {};
   let flexible = 0;
@@ -2237,7 +2271,7 @@ function auswertung(){
   const vollstaendig = offenBekannt && !offeneAufgaben.length && !ohneStunden.length;
 
   return {anwesend, wirksam, budget, budgetTage, umsatz, aufgaben, aufgabenTage, qual, fruehOk, spaetOk,
-          offenH, grund, vorlauf, nachlauf, zusatz, bedarf, flexible, aussen, luecken, offeneAufgaben, ohneStunden, ohneGeb, vollstaendig,
+          offenH, grund, einsH, vorlauf, nachlauf, zusatz, bedarf, flexible, aussen, luecken, offeneAufgaben, ohneStunden, ohneGeb, vollstaendig,
           minderjaehrig: ms.filter(minderjaehrig)};
 }
 
@@ -2327,13 +2361,15 @@ function baueWoche(montagISO, rnd, vorgabe){
     const kann = (i,q) => !q || (ms[i].qual || []).includes(q);
     const fuehrt = (i,q) => ms[i].typ === "Filialleitung" || (ms[i].qual || []).includes(q);
 
+    const eins = einsTag(d);
     const bedarf = m => {
       const drin = m >= offenVon && m < offenBis;
 
-      // Während der Öffnung: Kasse plus Aufgabenkräfte, mindestens zwei.
+      // Während der Öffnung: Kasse plus Aufgabenkräfte, mindestens zwei — außer zu den
+      // Zeiten, in denen eine Person reicht (1:0-Besetzung, einsTag).
       // Davor und danach: nur so viele, wie die Aufgaben wirklich brauchen —
       // die Zeit allein im Laden ist die billigste, die es gibt.
-      return personenBedarf(auf, m, drin, aussen);
+      return personenBedarf(auf, m, drin, aussen, drin && eins(m));
     };
     // Mangel an einem Zeitpunkt, getrennt nach Art — die Reihenfolge der Prüfung
     // entscheidet, wer zuerst gebunden wird, deshalb steht die Führung vorn
@@ -2824,6 +2860,7 @@ function tagesMaengel(plan, ti){
   const wer    = s => (plan.namen ? ms.find(x => x.name === plan.namen[s.mi]) : ms[s.mi]) || {qual:[]};
   const kann   = (s,q) => !q || (wer(s).qual || []).includes(q);
   const fuehrt = (s,q) => wer(s).typ === "Filialleitung" || (wer(s).qual || []).includes(q);
+  const eins = einsTag(t.datum);
   let n = 0;
   for (let m = tagVon; m < tagBis; m += 30){
     const da = t.schichten.filter(s => s.von <= m && s.bis > m);
@@ -2837,7 +2874,7 @@ function tagesMaengel(plan, ti){
       const br = (WAREN.find(w => w.id === a.id) || {}).braucht;
       if (br && viertel.some(q => a.von < q + 15 && a.bis > q && fl(q).filter(s => kann(s, br)).length < a.pers)){ n++; break; }
     }
-    if (da.length < personenBedarf(auf, m, drin, aussen)) n++;
+    if (da.length < personenBedarf(auf, m, drin, aussen, drin && eins(m))) n++;
   }
   return n;
 }
@@ -2855,10 +2892,12 @@ function aufFlaecheAm(schichten, q){
 /* Wie viele Personen eine halbe Stunde braucht.
    Aufgaben, die in dieser halben Stunde nacheinander liegen (05:00–05:15, 05:15–05:30),
    macht eine Person — gezählt wird deshalb je Viertelstunde, und die vollere zählt. */
-function personenBedarf(auf, m, drin, aussen){
+function personenBedarf(auf, m, drin, aussen, eins){
   const last = q => auf.reduce((n, a) => n + (a.id !== "zusatz" && a.von <= q && a.bis > q ? a.pers : 0), 0);
   const aufPers = Math.max(last(m), last(m + 15));
-  let n = drin ? Math.max(MIN_BESETZUNG, aufPers + 1) : Math.max(aussen, aufPers);
+  // 1:0-Besetzung (eins): Eine Person reicht — sie kassiert und macht eine Ein-Personen-Aufgabe
+  // nebenher. Braucht eine Aufgabe selbst zwei, gilt die gewöhnliche Rechnung.
+  let n = drin ? (eins && aufPers <= 1 ? 1 : Math.max(MIN_BESETZUNG, aufPers + 1)) : Math.max(aussen, aufPers);
   auf.forEach(a => {
     if (a.id !== "zusatz" || !aufgabeLaeuft(a, m)) return;
     n = a.basis ? Math.max(n, (a.basis[m] || 0) + a.pers) : n + a.pers;
@@ -2867,6 +2906,128 @@ function personenBedarf(auf, m, drin, aussen){
 }
 
 function planMaengel(plan){ return plan.tage.reduce((x,t,ti) => x + tagesMaengel(plan, ti), 0); }
+
+/* ---- 1:0-Besetzung (seit 14.12.2026) -----------------------------------------
+   Zwei Personen im Laden sind während der Öffnung die Empfehlung, keine feste Regel mehr.
+   Unter „Filiale“ steht, ob eine Person allein sein darf (state.eins.modus: "vermeiden" |
+   "zulassen") und zu welchen Zeiten (state.eins.zeiten: [{tage, von, bis, art}], art
+   "erlaubt" | "bevorzugt"). Dazu kommen Ausnahmen für einzelne Tage — im Plan an einer
+   Lücke mit „1:0 zulassen“ gesetzt (state.eins.ausnahmen: {"2026-12-16": [[von, bis]]});
+   sie gelten auch bei „vermeiden“, weil sie eine Entscheidung für genau diesen Fall sind.
+   Alle Stellen, die die Besetzung prüfen, fragen hier — über personenBedarf(…, eins). */
+
+// Die Zeiten eines Wochentags (und, mit iso, die Ausnahmen des Datums) → [[von, bis, art]]
+function einsFenster(key, iso){
+  const e = state.eins;
+  if (!e) return [];
+  const fenster = [];
+  if (iso) ((e.ausnahmen || {})[iso] || []).forEach(([von, bis]) => { if (bis > von) fenster.push([von, bis, "ausnahme"]); });
+  if (e.modus === "zulassen") (e.zeiten || []).forEach(z => {
+    if (!(z.tage || []).includes(key) || !hatZeit(z.von) || !hatZeit(z.bis)) return;
+    const von = minuten(z.von), bis = minuten(z.bis);
+    if (bis > von) fenster.push([von, bis, z.art === "bevorzugt" ? "bevorzugt" : "erlaubt"]);
+  });
+  return fenster;
+}
+// Reicht in der halben Stunde ab m eine Person? → null | "erlaubt" | "bevorzugt" | "ausnahme".
+// Die ganze halbe Stunde muss in der Zeit liegen; „bevorzugt“ geht vor.
+function einsPruefer(fenster){
+  if (!fenster.length) return () => null;
+  return m => {
+    let art = null;
+    for (const [von, bis, a] of fenster){
+      if (m < von || m + 30 > bis) continue;
+      if (a === "bevorzugt") return a;
+      if (!art || a === "erlaubt") art = a;
+    }
+    return art;
+  };
+}
+const einsWochentag = key => einsPruefer(einsFenster(key, null));          // nur die Regeln (Aufgaben legen)
+function einsTag(datum){
+  const d = alsDatum(datum);
+  if (!d || !state.eins) return () => null;
+  const key = (TAGE[(d.getDay() + 6) % 7] || [])[0];
+  return key ? einsPruefer(einsFenster(key, isoVon(d))) : () => null;
+}
+
+/* Wo ein Plan während der Öffnung mit einer Person auskommt — für die Karte „1:0-Besetzung“.
+   → [{ti, von, bis, name (wer allein ist), art: "regel" | "ausnahme" | "offen"}]
+   „offen“: allein, ohne dass es zugelassen wäre — das steht dann auch als Lücke im Plan. */
+function einsZeiten(plan){
+  const raus = [];
+  plan.tage.forEach((t, ti) => {
+    if (!t || t.feiertag) return;
+    const r = tagesRaster(t), eins = einsTag(t.datum);
+    const name = s => plan.namen ? plan.namen[s.mi] : (state.mitarbeiter[s.mi] || {}).name;
+    let lauf = null;
+    const schluss = () => { if (lauf){ raus.push(lauf); lauf = null; } };
+    r.punkte.forEach(m => {
+      const da = t.schichten.filter(s => s.von <= m && s.bis > m);
+      if (m < r.offenVon || m >= r.offenBis || da.length !== 1){ schluss(); return; }
+      const e = eins(m), art = e === "ausnahme" ? "ausnahme" : e ? "regel" : "offen";
+      const wer = name(da[0]) || "";
+      if (lauf && lauf.bis === m && lauf.art === art && lauf.name === wer) lauf.bis = m + 30;
+      else { schluss(); lauf = {ti, von: m, bis: m + 30, name: wer, art}; }
+    });
+    schluss();
+  });
+  return raus;
+}
+
+/* Halbe Stunden, in denen „1:0 zulassen“ die Lücke schließt: Während der Öffnung ist genau eine
+   Person da, es fehlt nur die zweite — Kasse, Schichtführung und Aufgaben sind besetzt. */
+function einsMoeglich(plan, ti, punkte){
+  const t = plan.tage[ti];
+  if (!t || t.feiertag) return [];
+  const r = tagesRaster(t), aussen = state.allein ? 1 : MIN_BESETZUNG;
+  return punkte.filter(m => {
+    if (m < r.offenVon || m >= r.offenBis || t.schichten.filter(s => s.von <= m && s.bis > m).length !== 1) return false;
+    const g = maengelGruende(plan, ti, m);
+    return g.length === 1 && g[0] === "Mindestbesetzung" && personenBedarf(t.aufgaben || [], m, true, aussen, true) <= 1;
+  });
+}
+/* Eine Lücke, in der nur die zweite Person fehlt, für diesen Tag zulassen. punkte: halbe Stunden.
+   Gesetzt wird nur, wo es die Lücke wirklich schließt (einsMoeglich) — der Rest bleibt eine Lücke. */
+function einsZulassen(plan, ti, punkte){
+  const t = plan.tage[ti];
+  if (!t || t.feiertag) return 0;
+  const iso = isoVon(alsDatum(t.datum));
+  const passend = einsMoeglich(plan, ti, punkte).sort((a, b) => a - b);
+  if (!passend.length) return 0;
+  state.eins = state.eins || {modus: "vermeiden", zeiten: [], ausnahmen: {}};
+  state.eins.ausnahmen = state.eins.ausnahmen || {};
+  const liste = (state.eins.ausnahmen[iso] || []).slice();
+  passend.forEach(m => liste.push([m, m + 30]));
+  // zusammenhängende Zeiten zu einer machen
+  liste.sort((a, b) => a[0] - b[0]);
+  const neu = [];
+  liste.forEach(([von, bis]) => { const l = neu[neu.length - 1]; if (l && von <= l[1]) l[1] = Math.max(l[1], bis); else neu.push([von, bis]); });
+  state.eins.ausnahmen[iso] = neu;
+  return passend.length;
+}
+/* Der Planer meldet „… Für die Mindestbesetzung ist niemand verfügbar …“ beim Rechnen. Gilt das
+   noch? Nach „1:0 zulassen“ nicht mehr — dann soll die Meldung nicht weiter unter dem Entwurf stehen. */
+function mindestMeldungErledigt(plan, text){
+  const x = /^(\S+) (\d{1,2}:\d\d)–(\d{1,2}:\d\d): Für die Mindestbesetzung ist niemand verfügbar/.exec(text || "");
+  if (!x) return false;
+  const ti = plan.tage.findIndex(t => t.label === x[1]);
+  if (ti < 0) return false;
+  for (let m = minuten(x[2]); m < minuten(x[3]); m += 30) if (maengelGruende(plan, ti, m).includes("Mindestbesetzung")) return false;
+  return true;
+}
+// … und wieder zurücknehmen (von–bis eines Tages)
+function einsZuruecknehmen(datum, von, bis){
+  const iso = isoVon(alsDatum(datum)), e = state.eins;
+  if (!e || !e.ausnahmen || !e.ausnahmen[iso]) return;
+  const neu = [];
+  e.ausnahmen[iso].forEach(([a, b]) => {
+    if (b <= von || a >= bis){ neu.push([a, b]); return; }
+    if (a < von) neu.push([a, von]);
+    if (b > bis) neu.push([bis, b]);
+  });
+  if (neu.length) e.ausnahmen[iso] = neu; else delete e.ausnahmen[iso];
+}
 
 // ==== kern/06-ausgleich.js ====
 /* Viele Entwürfe, Güte, Ausgleich, Auffüllen, Sparen */
@@ -3178,7 +3339,7 @@ function phasenMeldung(plan, ph, normal){
   const verfehlt = gewollt !== null && Math.abs(Math.abs(d) - gewollt) > 2;
   plan.meldungen.unshift({art: verfehlt ? "warn" : "ok", text: (ph.art === "sparen"
     ? `Sparwoche (${phasenText(ph)}): ${vergleich}.`
-      + (verfehlt ? ` Mehr ließ sich nicht einsparen, ohne dass Kasse, Führung, Aufgaben oder die Mindestbesetzung von zwei Personen reißen.` : "")
+      + (verfehlt ? ` Mehr ließ sich nicht einsparen, ohne dass Kasse, Führung, Aufgaben oder die Mindestbesetzung reißen.` : "")
     : `Woche mit Mehrbedarf (${phasenText(ph)}): ${vergleich}.`
       + (verfehlt ? ` Genauer ging es nicht — Schichten sind mindestens vier Stunden lang, und über acht Stunden am Tag plant der Planer nur, wenn sonst eine Lücke bliebe.` : ""))});
 }
@@ -4102,6 +4263,7 @@ const OPT = Object.freeze({
   schicht: 0.3,           // je Schicht — lieber wenige lange als viele kurze
   freiLautStandard: 40,   // Schicht an einem Tag, den die Standardwoche frei lässt
   leitungKasse: 20,       // je halbe Stunde der Öffnung, in der außer der Filialleitung niemand kassieren kann
+  einsBevorzugt: 1,       // je Person und halbe Stunde über dem Nötigen, wo 1:0-Besetzung bevorzugt ist
   ueberListe: 6,          // je leistungswirksame Stunde über der Stundenliste
   azubiUnter: 30,         // je Stunde, die einem Azubi an den Betriebsstunden fehlt
   azubiUeber: 2500,       // je Stunde über den Betriebsstunden — Azubis machen keine Überstunden
@@ -4284,7 +4446,7 @@ function wochenModell(mo, vorgabe, modus, summe, extra){
   const schlupfInfo = [];
   tage.forEach((tag, ti) => {
     if (tag.feiertag) return;
-    const r = tagesRaster(tag);
+    const r = tagesRaster(tag), eins = einsTag(tag.datum);
     const hier = kand.map((k, n) => [k, n]).filter(([k]) => k.ti === ti);
     r.punkte.forEach(m => {
       const da = hier.filter(([k]) => k.von <= m && k.bis > m);
@@ -4305,7 +4467,16 @@ function wochenModell(mo, vorgabe, modus, summe, extra){
         if (!aufgabeLaeuft(a, m) || !a.braucht) return;
         merke(luecke(da.filter(([k]) => kann(k.i, a.braucht)).map(([, n]) => [1, v(n)]), a.pers, "a" + ai, ti, m), "aufgabe", a.name);
       });
-      merke(luecke(da.map(([, n]) => [1, v(n)]), personenBedarf(tag.aufgaben, m, drin, aussen), "n", ti, m), "anzahl", "die Mindestbesetzung");
+      const allein = drin && eins(m);
+      const noetig = personenBedarf(tag.aufgaben, m, drin, aussen, allein);
+      merke(luecke(da.map(([, n]) => [1, v(n)]), noetig, "n", ti, m), "anzahl", "die Mindestbesetzung");
+      // 1:0 bevorzugt: Wer in dieser Zeit über das Nötige hinaus da ist, kostet ein wenig —
+      // die Stunden wandern dann eher in andere Zeiten, ohne dass jemand unter sein Ziel fällt
+      if (allein === "bevorzugt" && modus === "plan" && da.length > noetig){
+        const s = "eb" + ti + "_" + m;
+        nb.push({name: `einsb${ti}_${m}`, op: "<=", rechts: noetig, terme: da.map(([, n]) => [1, v(n)]).concat([[-1, s]])});
+        ziele.push([OPT.einsBevorzugt, s]); grenzen.push(`${s} >= 0`);
+      }
     });
   });
 
@@ -4804,7 +4975,7 @@ function maengelGruende(plan, ti, m){
     const br = (WAREN.find(w => w.id === a.id) || {}).braucht;
     if (br && viertel.some(q => a.von < q + 15 && a.bis > q && fl(q).filter(s => kann(s, br)).length < a.pers)){ raus.push(a.name || "Wochenaufgabe"); break; }
   }
-  if (da.length < personenBedarf(t.aufgaben || [], m, drin, aussen)) raus.push("Mindestbesetzung");
+  if (da.length < personenBedarf(t.aufgaben || [], m, drin, aussen, drin && einsTag(t.datum)(m))) raus.push("Mindestbesetzung");
   return raus;
 }
 
@@ -5614,8 +5785,13 @@ function dauerText(min){
 // Personal. Ändert sich davon etwas, gehören Gespräch und Vorschläge zu einer anderen Lage.
 function entwurfStand(sl){
   const kurz = (state.plaene || {})[sl];
+  // 1:0-Besetzung (seit 14.12.2026): Regeln und die Ausnahmen dieser Woche bestimmen mit, was eine Lücke
+  // ist. Nur angehängt, wenn es welche gibt — sonst bliebe kein bestehender Entwurf, wie er war.
+  const e = state.eins || {}, tage = kurz ? (kurz.tage || []).map(t => String(t.datum).slice(0, 10)) : [];
+  const eins = [e.modus === "zulassen" ? e.zeiten || [] : [], tage.map(iso => (e.ausnahmen || {})[iso] || [])];
+  const mitEins = eins[0].length || eins[1].some(x => x.length);
   return JSON.stringify([kurz ? kurz.erstellt : null, kurz ? kurz.geaendert || null : null, (state.abwesend || {})[sl] || {},
-    state.mitarbeiter.map(m => [m.name, m.typ, (m.qual || []).join(",")])]);
+    state.mitarbeiter.map(m => [m.name, m.typ, (m.qual || []).join(",")])].concat(mitEins ? [eins] : []));
 }
 
 // Den Entwurf einer Woche holen — neu angelegt, wenn der Plan inzwischen ein anderer ist.
@@ -6677,7 +6853,7 @@ function tagesEinteilung(plan, ti, optionen){
   const t = plan && plan.tage[ti];
   if (!t || t.feiertag) return null;
   const SL = 15, ms = state.mitarbeiter, r = tagesRaster(t);
-  const aussen = state.allein ? 1 : MIN_BESETZUNG;
+  const aussen = state.allein ? 1 : MIN_BESETZUNG, eins = einsTag(t.datum);
   const nameVon = s => plan.namen ? plan.namen[s.mi] : (ms[s.mi] || {}).name;
   const wer = s => ms.find(x => x.name === nameVon(s)) || null;
   const kann = (s, q) => !q || ((wer(s) || {}).qual || []).includes(q);
@@ -6820,7 +6996,7 @@ function tagesEinteilung(plan, ti, optionen){
     bisher = jetzt;
     const je = Object.fromEntries(TAETIGKEITEN.map(t => [t.id, 0]).concat([["pause", 0]]));
     da.forEach(n => je[was[n][m].art]++);
-    zeitpunkte.push({m, da: da.length, noetig: personenBedarf(t.aufgaben || [], m - m % 30, offen, aussen), je});
+    zeitpunkte.push({m, da: da.length, noetig: personenBedarf(t.aufgaben || [], m - m % 30, offen, aussen, offen && eins(m - m % 30)), je});
   }
 
   const summen = Object.fromEntries(TAETIGKEITEN.map(t => [t.id, 0]).concat([["pause", 0]]));
@@ -8611,7 +8787,7 @@ function auffuellKandidaten(plan, m, fehlt, umverteilen){
   const kandidaten = [];
   plan.tage.forEach((t, ti) => {
     if (t.feiertag) return;
-    const r = tagesRaster(t);
+    const r = tagesRaster(t), eins = einsTag(t.datum);
     const eigene = t.schichten.filter(s => s.mi === j);
     const da = mm => t.schichten.filter(s => s.von <= mm && s.bis > mm).length;
     // Was die zusätzliche Zeit bringt, je halbe Stunde
@@ -8621,11 +8797,14 @@ function auffuellKandidaten(plan, m, fehlt, umverteilen){
         if (ausser && mm >= ausser.von && mm < ausser.bis) continue;       // die Zeit ist schon da
         n++;
         const drin = mm >= r.offenVon && mm < r.offenBis;
-        const hier = da(mm), noetig = personenBedarf(t.aufgaben || [], mm, drin, aussen);
+        const allein = drin && eins(mm);
+        const hier = da(mm), noetig = personenBedarf(t.aufgaben || [], mm, drin, aussen, allein);
         // eine Aufgabe, bei der eine zweite Hand hilft — Bestellungen macht eine Person allein
         const auf = (t.aufgaben || []).find(a => { const w = WAREN.find(x => x.id === a.id) || {};
           return aufgabeLaeuft(a, mm) && w.gruppe !== "bestellung" && kann(w.braucht); });
         if (hier > noetig) punkte -= 1.5 * (hier - noetig);                // dort sind schon mehr als nötig
+        // 1:0 bevorzugt: Dort soll es bei einer Person bleiben — zusätzliche Stunden lieber woanders
+        if (allein === "bevorzugt" && hier >= noetig){ punkte -= 2; continue; }
         if (auf){ punkte += 3; aufgabe[auf.name] = (aufgabe[auf.name] || 0) + 1; }
         else if (drin && hier <= noetig){ punkte += 2; knapp++; }
         else if (drin) punkte += 1;
@@ -8868,7 +9047,7 @@ const ANLIEGEN = [
   {absicht: "aufgaben",  titel: "Aufgaben neu legen",     bsp: "Frischfleisch Freitag zu spät",        angaben: ["tage"],
     hilfe: "Liegt eine Aufgabe außerhalb ihrer Frist, wandert sie in ihr Zeitfenster."},
   {absicht: "sparen",    titel: "Stunden sparen",         bsp: "Wo kann ich diese Woche Stunden sparen?", angaben: ["tage"],
-    hilfe: "Schichten werden in halben Stunden kürzer, solange Führung, Kasse, Aufgaben und zwei Personen bleiben — nie unter 4 Stunden, Azubis ausgenommen."},
+    hilfe: "Schichten werden in halben Stunden kürzer, solange Führung, Kasse, Aufgaben und die Mindestbesetzung bleiben — nie unter 4 Stunden, Azubis ausgenommen."},
   {absicht: "lieferung", titel: "Ware kommt später",      bsp: "Die Trockenware kommt heute 2 Stunden später", angaben: ["tage", "zeit"],
     hilfe: "Die Aufgabe rückt nach hinten. Du siehst, wer früh nichts zu tun hat und wer am Ende länger bleiben müsste."},
   {absicht: "wohin",     titel: "Wo ist eine Lösung hin?", bsp: "Wieso ist die Lösung verschwunden?"},
@@ -9111,12 +9290,29 @@ function leer(){
   WAREN.forEach(w => a[w.id] = neueAufgabe(w));
   // Öffnungszeit bleibt leer, bis sie eingetragen ist — eine vorbelegte Zeit sah aus,
   // als wäre sie schon geprüft
-  return {nr:"", ort:"", land:"BW", von:"", bis:"", wechsel:"", allein:false, aufgaben:a, mitarbeiter:[],
+  return {nr:"", ort:"", land:"BW", von:"", bis:"", wechsel:"", allein:false, eins: einsLeer(), aufgaben:a, mitarbeiter:[],
           budget:{stunden:{}, umsatz:{}}, eingerichtet:false, plaene:{}, abwesend:{},
           listen:{}, phasen:{}, rrSichtbar:true, funktionenPaeKonto:true};
 }
 
+// 1:0-Besetzung (seit 14.12.2026): vermeiden oder zulassen, Zeiten je Wochentag, Ausnahmen je Datum
+// — gerechnet wird in kern/05-planer.js (einsTag)
+// (als Funktionen erklärt: „let state = leer()“ oben läuft, bevor eine const-Zeile hier erreicht wäre)
+function einsLeer(){ return {modus: "vermeiden", zeiten: [], ausnahmen: {}}; }
+// Zeiten im Halbstundenraster — so prüft der Planer die Besetzung
+function halbeStunde(v){ return hatZeit(v) ? hhmm(Math.min(24 * 60, Math.round(minuten(v) / 30) * 30)) : ""; }
+
 function normalisiere(s){
+  // Filialen von vor dem 14.12.2026: zwei Personen während der Öffnung, wie bisher
+  if (!s.eins || typeof s.eins !== "object") s.eins = einsLeer();
+  if (s.eins.modus !== "zulassen") s.eins.modus = "vermeiden";
+  s.eins.zeiten = (Array.isArray(s.eins.zeiten) ? s.eins.zeiten : []).map(z => ({
+    tage: TAGE.map(([k]) => k).filter(k => (z.tage || []).includes(k)),
+    von: halbeStunde(z.von), bis: halbeStunde(z.bis), art: z.art === "bevorzugt" ? "bevorzugt" : "erlaubt"}));
+  if (!s.eins.ausnahmen || typeof s.eins.ausnahmen !== "object") s.eins.ausnahmen = {};
+  // Ausnahmen gehören zu einem Tag — mit dem Archiv (6 Wochen) laufen sie ab
+  { const grenze = isoVon(new Date(Date.now() - (REGELN.archivWochen + 2) * 7 * 864e5));
+    Object.keys(s.eins.ausnahmen).forEach(iso => { if (iso < grenze) delete s.eins.ausnahmen[iso]; }); }
   if (!s.plaene) s.plaene = {};
   if (!s.abwesend) s.abwesend = {};
   if (!s.listen) s.listen = {};
@@ -10458,9 +10654,18 @@ function filiale(){
       <div class="tile"><label class="f" style="margin:0"><span class="eyebrow">Bundesland</span>
         <select id="land">${BUNDESLAENDER.map(([k,n]) => `<option value="${k}"${state.land === k ? " selected" : ""}>${n}</option>`).join("")}</select></label>
         <p class="sub" style="margin-top:6px" id="landInfo"></p></div>
-      <div class="tile"><span class="eyebrow">Immer im Laden${infoHtml("Dazu durchgehend die Filialleitung oder die Vertretung der jeweiligen Schicht.", "Immer im Laden")}</span>
-        <div style="font-weight:600;margin-top:4px">2 Personen, davon 1 an der Kasse</div></div>
+      <div class="tile"><span class="eyebrow">Im Laden, solange geöffnet ist${infoHtml("Dazu durchgehend die Filialleitung oder die Vertretung der jeweiligen Schicht. Zwei Personen sind die Empfehlung — Ausnahmen stehen unter „1:0-Besetzung“.", "Im Laden")}</span>
+        <div style="font-weight:600;margin-top:4px" id="immerText"></div></div>
     </div>
+    <h2 class="abschnitt" style="margin:28px 0 12px">1:0-Besetzung${infoHtml(`<b>1:0</b> heißt: Während der Öffnung ist eine Person allein im Laden. Sie kassiert und macht eine Aufgabe nebenher.
+      <b>Vermeiden:</b> Der Planer rechnet immer mit zwei Personen. <b>Zulassen:</b> Zu den Zeiten unten reicht eine Person.
+      <b>Erlaubt:</b> Eine genügt, mehr sind möglich. <b>Bevorzugt:</b> Es bleibt möglichst bei einer.
+      Allein sein kann nur, wer die Schicht führt und kassieren kann. Ein einzelner Tag lässt sich auch im Plan zulassen.`, "1:0-Besetzung")}</h2>
+    <div class="phasenwahl eins-wahl" role="radiogroup" aria-label="1:0-Besetzung">
+      <label class="phasenkarte"><input type="radio" name="einsModus" value="vermeiden"><b>Vermeiden${infoHtml("Solange geöffnet ist, rechnet der Planer immer mit zwei Personen.", "Vermeiden")}</b></label>
+      <label class="phasenkarte"><input type="radio" name="einsModus" value="zulassen"><b>Zulassen${infoHtml("Zu den Zeiten, die du einträgst, reicht eine Person.", "Zulassen")}</b></label>
+    </div>
+    <div id="einsZeiten"></div>
     <p class="err" id="err"></p></div>`);
   const speichereFelder = () => {
     state.ort = p.querySelector("#ort").value.trim();
@@ -10496,7 +10701,90 @@ function filiale(){
   });
   grenzeZeigen();
   landInfo(); pflichtZeigen();
-  p.addEventListener("input", () => { speichereFelder(); landInfo(); pflichtZeigen(); sichern(); });
+
+  // ---- 1:0-Besetzung (seit 14.12.2026): vermeiden oder zulassen, mit Zeiten je Wochentag ----
+  const eins = state.eins = state.eins || einsLeer();
+  const einsBox = p.querySelector("#einsZeiten");
+  const offenBekannt = () => hatZeit(state.von) && hatZeit(state.bis) && state.bis > state.von;
+  // Was an einer Zeit noch fehlt — solange gilt sie nicht
+  const einsFehlt = z => !z.tage.length ? "Tage fehlen"
+    : !hatZeit(z.von) || !hatZeit(z.bis) ? "Zeit fehlt"
+    : z.bis <= z.von ? "„bis“ muss nach „von“ liegen"
+    : offenBekannt() && (z.bis <= state.von || z.von >= state.bis) ? `liegt außerhalb der Öffnung (${state.von}–${state.bis})` : "";
+  // Die Kachel oben und die Summe unter den Zeiten — ohne die Zeilen neu zu bauen (der Fokus bleibt)
+  const einsStand = () => {
+    const gilt = eins.modus === "zulassen" && eins.zeiten.some(z => !einsFehlt(z));
+    p.querySelector("#immerText").textContent = "2 Personen, davon 1 an der Kasse" + (gilt ? " · zu den 1:0-Zeiten 1 Person" : "");
+    einsBox.querySelectorAll("[data-zeile]").forEach(zeile => {
+      const z = eins.zeiten[+zeile.dataset.zeile];
+      if (z) zeile.querySelector("[data-fehlt]").textContent = einsFehlt(z);
+    });
+    const s = einsBox.querySelector("[data-summe]");
+    if (s){
+      const h = auswertung().einsH || 0;
+      s.textContent = !eins.zeiten.length ? "Noch keine Zeit eingetragen."
+        : h > 0 ? `Die Grundbesetzung braucht damit bis zu ${h1(h)} h weniger in der Woche.` : "";
+    }
+    einsBox.querySelectorAll("[data-schnell]").forEach(b => {
+      b.disabled = !offenBekannt();
+      b.title = b.disabled ? "Erst die Öffnungszeit eintragen" : "";
+    });
+  };
+  const einsZeichnen = () => {
+    einsBox.innerHTML = "";
+    if (eins.modus !== "zulassen"){ einsStand(); return; }
+    const liste = el(`<div class="eins-liste"></div>`);
+    eins.zeiten.forEach((z, n) => {
+      const zeile = el(`<div class="eins-zeile" data-zeile="${n}">
+        <div class="days" role="group" aria-label="Wochentage, Zeit ${n + 1}"></div>
+        <label class="f">von<input type="time" step="1800" value="${esc(z.von)}" data-von></label>
+        <label class="f">bis<input type="time" step="1800" value="${esc(z.bis)}" data-bis></label>
+        <label class="f">Eine Person allein ist<select data-art>
+          <option value="erlaubt"${z.art !== "bevorzugt" ? " selected" : ""}>erlaubt</option>
+          <option value="bevorzugt"${z.art === "bevorzugt" ? " selected" : ""}>bevorzugt</option></select></label>
+        <button class="btn ghost small" type="button" data-weg aria-label="Zeit ${n + 1} entfernen">Entfernen</button>
+        <p class="eins-fehlt" data-fehlt></p></div>`);
+      TAGE.forEach(([k, l]) => {
+        const b = el(`<button class="day" type="button" aria-pressed="${z.tage.includes(k)}">${l}</button>`);
+        b.onclick = () => {
+          z.tage = TAGE.map(([x]) => x).filter(x => x === k ? !z.tage.includes(k) : z.tage.includes(x));
+          b.setAttribute("aria-pressed", z.tage.includes(k));
+          einsStand(); sichern();
+        };
+        zeile.querySelector(".days").appendChild(b);
+      });
+      // Halbstundenraster: gespeichert wird gerundet; ins Feld zurückgeschrieben erst beim Verlassen
+      [["von", "[data-von]"], ["bis", "[data-bis]"]].forEach(([feld, sel]) => {
+        const f = zeile.querySelector(sel);
+        f.oninput = () => { z[feld] = halbeStunde(f.value); einsStand(); };
+        f.onchange = () => { z[feld] = halbeStunde(f.value); if (f.value !== z[feld]) f.value = z[feld]; einsStand(); sichern(); };
+      });
+      zeile.querySelector("[data-art]").onchange = ev => { z.art = ev.target.value; einsStand(); sichern(); };
+      zeile.querySelector("[data-weg]").onclick = () => { eins.zeiten.splice(n, 1); einsZeichnen(); sichern(); };
+      liste.appendChild(zeile);
+    });
+    einsBox.appendChild(liste);
+    const knoepfe = el(`<div class="eins-knoepfe">
+      <button class="btn small" type="button" data-schnell="frueh">+ Erste Stunde</button>
+      <button class="btn small" type="button" data-schnell="spaet">+ Letzte Stunde</button>
+      <button class="btn small" type="button" data-eigen>+ Eigene Zeit</button></div>`);
+    const dazu = (von, bis) => { eins.zeiten.push({tage: TAGE.map(([k]) => k), von, bis, art: "erlaubt"}); einsZeichnen(); sichern(); };
+    knoepfe.querySelector('[data-schnell="frueh"]').onclick = () => {
+      const a = Math.ceil(minuten(state.von) / 30) * 30; dazu(hhmm(a), hhmm(a + 60)); };
+    knoepfe.querySelector('[data-schnell="spaet"]').onclick = () => {
+      const b = Math.floor(minuten(state.bis) / 30) * 30; dazu(hhmm(b - 60), hhmm(b)); };
+    knoepfe.querySelector("[data-eigen]").onclick = () => dazu("", "");
+    einsBox.appendChild(knoepfe);
+    einsBox.appendChild(el(`<p class="hint eins-summe" data-summe></p>`));
+    einsStand();
+  };
+  p.querySelectorAll("[name=einsModus]").forEach(r => {
+    r.checked = r.value === eins.modus;
+    r.onchange = () => { if (r.checked){ eins.modus = r.value; einsZeichnen(); sichern(); } };
+  });
+  einsZeichnen();
+
+  p.addEventListener("input", () => { speichereFelder(); landInfo(); pflichtZeigen(); einsStand(); sichern(); });
   p.querySelector("#land").addEventListener("change", () => { speichereFelder(); landInfo(); sichern(); });
   p.appendChild(navLeiste(0));
   return p;
@@ -11338,7 +11626,7 @@ function pruefen(){
   p.querySelector("#aufbau").appendChild(el(`<div class="tablewrap"><table><thead><tr><th>Posten</th><th>Rechnung</th><th class="n">Stunden</th></tr></thead>
     <tbody>
       <tr><td>Grundbesetzung</td><td class="hint">${a.offenH === null ? "Öffnungszeit nicht angegeben"
-        : "2 Personen × " + h1(a.offenH) + " h Öffnung × 6 Tage"}</td><td class="n">${a.grund === null ? "?" : h1(a.grund)}</td></tr>
+        : "2 Personen × " + h1(a.offenH) + " h Öffnung × 6 Tage" + (a.einsH > 0 ? ` − ${h1(a.einsH)} h mit 1:0-Besetzung` : "")}</td><td class="n">${a.grund === null ? "?" : h1(a.grund)}</td></tr>
       <tr><td>Vorlauf vor Öffnung</td><td class="hint">Termine, die zwingend vorher liegen</td><td class="n">${a.grund === null ? "?" : h1(a.vorlauf)}</td></tr>
       <tr><td>Nachlauf nach Ladenschluss</td><td class="hint">Abendprogramm, Abrechnung</td><td class="n">${a.grund === null ? "?" : h1(a.nachlauf)}</td></tr>
       <tr><td>Zusätzliche Kräfte für Aufgaben</td><td class="hint">${a.offeneAufgaben.length
@@ -11512,6 +11800,10 @@ function tagesAnalyse(beiWochenwechsel){
     if (nebenher.length) notizen.push(`<div class="note info"><span class="ic">•</span><span><b>Läuft nebenher:</b>
       ${nebenher.map(a => `${esc(a.name)} (${a.nebenher.map(n => `${esc(vor(n.name))} ${n.spannen.map(spanneText).join(", ")}`).join("; ")})`).join(" · ")}
       ${infoHtml("Zu diesen Zeiten ist niemand mit dem nötigen Können frei — wer es kann, ist schon eingeteilt.", "Läuft nebenher")}</span></div>`);
+    // 1:0-Besetzung: wer während der Öffnung allein im Laden ist
+    einsZeiten(plan).filter(x => x.ti === analyseTag).forEach(x => notizen.push(`<div class="note ${x.art === "offen" ? "warn" : "info"}"><span class="ic">${x.art === "offen" ? "!" : "•"}</span><span>
+      <b>1:0-Besetzung ${spanneText([x.von, x.bis])}:</b> ${esc(vor(x.name))} ist allein im Laden${
+      x.art === "regel" ? " — nach Regel" : x.art === "ausnahme" ? " — für diesen Tag zugelassen" : " — nicht zugelassen"}.</span></div>`));
     e.aufgaben.filter(a => a.fehlt.length).forEach(a => notizen.push(`<div class="note warn"><span class="ic">!</span><span>
       <b>${esc(a.name)}, ${a.fehlt.map(spanneText).join(", ")}:</b> niemand mit dem nötigen Können im Laden.</span></div>`));
 
@@ -13076,6 +13368,9 @@ function planEntwurfAnsicht(){
   // ---- Lange Schichten: kein Fehler, aber eine Ausnahme, die man sehen soll ----
   const lange = langeSchichtenKarte(pr.plan);
   if (lange) oben.appendChild(lange);
+  // ---- 1:0-Besetzung: wo eine Person allein ist — nach Regel, zugelassen oder noch offen ----
+  const eins = einsKarte(pr.plan, neuZeichnen);
+  if (eins) oben.appendChild(eins);
 
   // ---- Der Entwurf ----
   const planKarte = el(`<section class="karte entwurf"><div class="karte-kopf"><h3>Entwurf</h3>
@@ -13086,7 +13381,7 @@ function planEntwurfAnsicht(){
     notizKlick: ti => notizBearbeiten(pe, ti, pr.plan, neuZeichnen)}));
   haupt.appendChild(planKarte);
   // Was der Planer zum gerechneten Plan anmerkt (Lücken, die niemand füllen kann, Stundenliste …)
-  const wichtig = (pe.kurz.meldungen || []).filter(m => m.art === "bad").map(m => ({art: "bad", text: m.text}))
+  const wichtig = (pe.kurz.meldungen || []).filter(m => m.art === "bad" && !mindestMeldungErledigt(pr.plan, m.text)).map(m => ({art: "bad", text: m.text}))
     .concat(ueberFuenfzig(pr.plan).map(x => ({art: "warn", text: ueberFuenfzigText(x)})));
   if (wichtig.length) haupt.appendChild(el(`<div class="ta-hinweise">${wichtig.map(m =>
     `<div class="note ${m.art}"><span class="ic">${m.art === "bad" ? "×" : "!"}</span><span>${esc(m.text)}</span></div>`).join("")}</div>`));
@@ -13157,6 +13452,42 @@ function planEntwurfAnsicht(){
     ansicht = "start"; render();
   };
   return p;
+}
+
+/* 1:0-Besetzung im Entwurf (seit 14.12.2026): wo während der Öffnung eine Person allein im Laden
+   ist. Nach Regel (unter „Filiale“ eingestellt), für diesen Tag zugelassen (zurücknehmbar) oder
+   nicht zugelassen — das ist dann eine Lücke, die sich hier für diesen einen Fall zulassen lässt.
+   null, wenn niemand allein ist. */
+const EINS_HINWEIS = "1:0 heißt: Während der Öffnung ist eine Person allein im Laden. Sie kassiert und macht eine Aufgabe nebenher. "
+  + "Zwei Personen bleiben die Empfehlung. Feste Zeiten dafür stehen unter „Filiale“. „Zulassen“ gilt nur für diesen Tag und diese Zeit.";
+function einsKarte(plan, neuZeichnen){
+  const zeiten = einsZeiten(plan);
+  if (!zeiten.length) return null;
+  // Was nach Regel läuft, ist nur zur Kenntnis und steht zugeklappt; was eine Entscheidung braucht
+  // oder für diesen Tag zugelassen wurde, steht offen da
+  const regel = zeiten.filter(x => x.art === "regel").length;
+  const k = el(`<section class="karte lang eins"><h3>${symbol("leute")} 1:0-Besetzung${infoHtml(esc(EINS_HINWEIS), "1:0-Besetzung")}</h3><div data-offen></div>${
+    regel ? `<details class="eins-regel"><summary>${regel} ${regel === 1 ? "Zeit" : "Zeiten"} nach Regel</summary><div data-regel></div></details>` : ""}</section>`);
+  zeiten.forEach(x => {
+    const punkte = []; for (let m = x.von; m < x.bis; m += 30) punkte.push(m);
+    const geht = x.art === "offen" ? einsMoeglich(plan, x.ti, punkte) : [];
+    const stand = x.art === "regel" ? "nach Regel" : x.art === "ausnahme" ? "für diesen Tag zugelassen"
+      : geht.length ? "nicht zugelassen" : "nicht zugelassen — hier fehlt mehr als die zweite Person";
+    const z = el(`<div class="todo"><span>${esc(tagName(x.ti))} ${hhmm(x.von)}–${hhmm(x.bis)}: ${esc(x.name.split(/\s+/)[0])} ist allein im Laden
+      <span class="eins-stand${x.art === "offen" ? " offen" : ""}">${stand}</span></span></div>`);
+    if (geht.length){
+      const b = el(`<button class="btn small" type="button" data-eins-zulassen>Zulassen</button>`);
+      b.onclick = () => { einsZulassen(plan, x.ti, punkte); neuZeichnen(); };
+      z.appendChild(b);
+    }
+    if (x.art === "ausnahme"){
+      const b = el(`<button class="btn ghost small" type="button" data-eins-zurueck>Zurücknehmen</button>`);
+      b.onclick = () => { einsZuruecknehmen(plan.tage[x.ti].datum, x.von, x.bis); neuZeichnen(); };
+      z.appendChild(b);
+    }
+    k.querySelector(x.art === "regel" ? "[data-regel]" : "[data-offen]").appendChild(z);
+  });
+  return k;
 }
 
 /* Lange Schichten des Entwurfs (über 8 h Arbeit) — mit dem Grund aus dem Plan und dem Hinweis,
@@ -13592,6 +13923,8 @@ function aendernAnsicht(){
 
   const lange = langeSchichtenKarte(pr.plan);
   if (lange) oben.appendChild(lange);
+  const eins = einsKarte(pr.plan, neuZeichnen);
+  if (eins) oben.appendChild(eins);
 
   // ---- Kasse ruhiger: andere Pausen, weniger Wechsel und Personen an der Kasse (kein Muss) ----
   const ruhigKey = entwurfStand(sl) + "|" + JSON.stringify(aktiv.map(a => a.id));
