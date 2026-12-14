@@ -1,6 +1,6 @@
 {
-  "fassung": "2026-12-12-2",
+  "fassung": "2026-12-14-1",
   "datei": "filialplaner.html",
-  "pruefsumme": "609f4e28c8987aa7261a62df2a46949b93a82a2603c79c4b7840c356ed191742",
-  "hinweis": "Knöpfe geprüft: „Code anlegen“ und „In Plan ändern neu legen“ wirken wieder, „heute“ springt zum heutigen Tag, Reiterleiste am iPhone sitzt unten"
+  "pruefsumme": "e757e880b34cdfa6a39106cfaa792799dd94019798b5ce834a6630bbba3c8d58",
+  "hinweis": "1:0-Besetzung einstellbar: vermeiden oder zulassen, Zeiten je Wochentag (erlaubt oder bevorzugt), einzelne Tage im Plan zulassen"
 }
