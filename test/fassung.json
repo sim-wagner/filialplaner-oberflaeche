@@ -1,6 +1,6 @@
 {
-  "fassung": "2026-12-14-1-test",
+  "fassung": "2026-12-15-1-test",
   "datei": "filialplaner.html",
-  "pruefsumme": "b8ad1de455303de60a042a334c2b5a3d8d7ee2321dbcf05a02b008dad87f65f5",
-  "hinweis": "1:0-Besetzung einstellbar: vermeiden oder zulassen, Zeiten je Wochentag (erlaubt oder bevorzugt), einzelne Tage im Plan zulassen"
+  "pruefsumme": "80443c6e24c7e2078d67894148d008b45fd2dbc601530a924c19a5f364fc0ef0",
+  "hinweis": "Browser-Fassung: läuft ohne App unter einem Link, installierbar, mit Sicherungsordner"
 }

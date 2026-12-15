@@ -3,8 +3,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
-<meta name="fassung" content="2026-12-14-1-test">
+<meta name="fassung" content="2026-12-15-1-test">
 <title>Filialplaner</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#1B1D20">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Filialplaner">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <link rel="stylesheet" href="fonts.css">
 <style>
 /* Farben seit 16.11.2026: Anthrazit und Grau tragen die Oberfläche (--ton-…).
@@ -99,6 +107,8 @@ button,input,select{font:inherit;color:inherit}
 .chip{font-family:var(--mono);font-size:.7rem;padding:4px 10px;border-radius:999px;border:1px solid var(--line);
   color:var(--muted);background:var(--surface-2);font-weight:500}
 .chip.live{color:var(--link);border-color:var(--ton-200);background:var(--ton-100)}
+.chip.warn{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}
+.chip.schlecht{color:var(--bad);border-color:var(--bad);background:var(--bad-soft)}
 
 .layout{display:grid;grid-template-columns:200px 1fr;gap:30px;align-items:start;padding-top:24px}
 @media(max-width:860px){.layout{grid-template-columns:1fr;gap:16px}}
@@ -338,6 +348,9 @@ table.plan .ue-aend{font-size:.62rem;font-weight:700}
 .fassungshinweis{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));
   z-index:60;background:var(--voll);color:var(--auf-voll);border-radius:999px;padding:10px 18px;font-size:.8rem;
   font-weight:600;box-shadow:var(--shadow-l);max-width:min(92vw,460px);text-align:center}
+.fassungshinweis.mit-knopf{display:flex;align-items:center;justify-content:center;gap:8px 10px;flex-wrap:wrap;border-radius:18px;
+  bottom:calc(72px + env(safe-area-inset-bottom,0px))}
+.fassungshinweis.mit-knopf .btn{background:var(--auf-voll);color:var(--voll);border-color:var(--auf-voll)}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 
 /* ---------- Rechnen ---------- */
@@ -1143,6 +1156,7 @@ input[aria-invalid="true"]{border-color:var(--bad);box-shadow:0 0 0 3px var(--ba
 .wh-kachel{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);background:var(--surface)}
 .wh-kachel h3{margin:2px 0 4px}
 .wh-kachel .btn{margin-top:10px}
+.wh-kachel .knopfreihe .btn{margin-top:0}
 @media(max-width:480px){.wh-code{font-size:1.15rem;letter-spacing:.02em}.an-reiter{display:flex}.an-reiter button{flex:1}}
 /* ---- Stundenkonto im Personal: Stand zum Lesen, Ändern nur über den Dialog ---- */
 .konto-feld{display:flex;flex-direction:column;gap:4px;font-size:.76rem;font-weight:700;color:var(--muted);letter-spacing:.01em}
@@ -1485,6 +1499,9 @@ i.sw-schnitt{background:var(--sw-schnitt)} i.sw-woche{background:var(--sw-woche)
 <nav class="tableiste" id="tableiste" aria-label="Hauptbereiche"></nav>
 <script>
 window.onerror = function(m, q, z){
+  // Fremde Skripte — der Browser selbst (Safari beim „Teilen“) oder eine Erweiterung — melden sich
+  // ohne Text und Zeile als „Script error.“. Das ist kein Fehler dieser Seite: nicht anzeigen.
+  if ((m === "Script error." && !z) || /^[a-z-]+-extension:/.test(String(q || ""))) return;
   var d = document.createElement("pre");
   d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:9999;background:#B32320;color:#fff;margin:0;padding:12px;font:12px/1.4 ui-monospace;white-space:pre-wrap";
   d.textContent = "Fehler: " + m + "\nZeile " + z;
@@ -9424,6 +9441,11 @@ window.appAntwort = (nr, wert) => { const f = _offen[nr]; if (f){ delete _offen[
 // Kopie der Filialdaten um. Hier gilt zusätzlich: nichts Online-Seitiges, keine Sicherungen.
 const TESTMODUS = inApp && window.appKanal === "test";
 
+// Browser-Fassung (seit 15.12.2026): Dieselbe Seite läuft ohne die App unter der Webadresse des
+// Update-Kanals. Unter …/test/ liegt dort die Testfassung — sie rechnet mit eigenen Daten, damit
+// sich im Browser Probe und Ernst nicht mischen (beide Adressen teilen sich sonst einen Speicher).
+const WEBTEST = !inApp && typeof location !== "undefined" && /\/test\/[^/]*$/.test(String(location.pathname || ""));
+
 /* Werkzeuge für die Entwicklung (seit 12.12.2026): Testfassung und „Assistent trainieren“ gehören
    nicht zur Anwendung und sind im Alltag unsichtbar. Wer an der App arbeitet, schaltet sie auf
    seinem Gerät ein: fünfmal schnell auf die Fußzeile tippen (und ebenso wieder aus). */
@@ -9450,7 +9472,7 @@ function appRuf(aktion, daten, wartezeit){
 /* ---------------- Speicher ---------------- */
 let db = null, storeArt = "lokal";
 
-const LS = "filialplaner:";
+const LS = WEBTEST ? "filialplaner-test:" : "filialplaner:";
 
 async function initStore(){
   if (inApp){
@@ -9465,15 +9487,16 @@ async function initStore(){
   const chip = document.getElementById("storeChip");
   chip.textContent = db ? "Zentral gespeichert" : "Nur auf diesem Gerät";
   chip.className = "chip" + (db ? " live" : "");
+  if (imBrowser()) browserStart();          // Sicherungsordner, Start ohne Netz, neue Fassung (23-browser.js)
 }
 
 const key = nr => "n" + String(nr).replace(/\D/g,"");
 
-const LETZTE = "filialplaner:letzte";
+const LETZTE = LS + "letzte";
 
 // Merkzettel, welche Filialen es gibt — nötig, wenn die Daten zentral liegen
 // und der Rechner sie nicht selbst im Browserspeicher hat
-const BEKANNT = "filialplaner:bekannt";
+const BEKANNT = LS + "bekannt";
 
 function bekannteLesen(){
   try { const a = JSON.parse(localStorage.getItem(BEKANNT) || "[]"); return Array.isArray(a) ? a : []; }
@@ -9539,7 +9562,12 @@ async function speichere(){
   if (db){
     try { await db.doc("filialen/" + id).set(body); return; } catch(e){ /* lokal weiter */ }
   }
-  try { localStorage.setItem(LS + id, JSON.stringify(body)); } catch(e){}
+  // Lehnt der Browser ab (Speicher voll oder gesperrt), muss die Leitung das sehen — still
+  // weiterarbeiten hieße, dass beim nächsten Öffnen alles seit dem letzten Stand fehlt
+  let abgelehnt = false;
+  try { localStorage.setItem(LS + id, JSON.stringify(body)); } catch(e){ abgelehnt = true; }
+  speicherMelden(abgelehnt);
+  ordnerSichernBald();                      // auch dann: Der Ordner bekommt den Stand, den der Browser nicht mehr nimmt
 }
 
 async function loescheFiliale(nr){
@@ -9550,6 +9578,7 @@ async function loescheFiliale(nr){
   bekannteSchreiben(bekannteLesen().filter(x => key(x.nr) !== id));
   const l = letzterZugang();
   if (l && key(l.nr) === id){ try { localStorage.removeItem(LETZTE); } catch(e){} }
+  if (!inApp) ordnerSichernBald();          // Sicherungsordner: die laufende Datei zeigt den Stand von jetzt
 }
 
 let sperre = null;
@@ -9577,7 +9606,7 @@ const ABGABE_SERVER = "https://nduzeascvtjkdknhyzwe.supabase.co";
 const ABGABE_SCHLUESSEL = "sb_publishable_ZSvBat1AEEvtUbpykTCrjw_FSPRl6H1";
 
 // In der Testfassung bleibt der Server unberührt — Mitarbeiter sollen keine Testpläne sehen
-const ONLINE_BEREIT = !ABGABE_SERVER.startsWith("__") && !TESTMODUS;
+const ONLINE_BEREIT = !ABGABE_SERVER.startsWith("__") && !TESTMODUS && !WEBTEST;
 
 async function abgabeRuf(fn, daten){
   let r;
@@ -9717,6 +9746,412 @@ async function meinPlanSchalten(an){
   if (an) await meinPlanAbgleichen();
   else await abgabeRuf("termine_plan_loeschen", {p_nr: state.nr, p_schluessel: state.online.schluessel});
   await speichere();
+}
+
+// ==== app/23-browser.js ====
+/* Browser-Fassung: Sicherungsordner, Erinnerung, Installieren, neue Fassung (seit 15.12.2026)
+
+   Die Seite läuft auch ohne die App — unter der Webadresse des Update-Kanals, auf einem
+   Windows-Laptop oder einem iPad. Dort liegen die Filialdaten im Speicher des Browsers. Damit
+   sie nicht verloren gehen, wenn der Browser aufräumt oder das Gerät ausfällt:
+   · Sicherungsordner (Chrome, Edge): Nach jeder Änderung schreibt die Seite eine Sicherungsdatei
+     in einen Ordner, den die Leitung einmal wählt, und behält 30 Tageskopien.
+   · Erinnerung: Wo es keinen Ordner gibt (iPad, Firefox), erinnert das Dashboard an die
+     Sicherungsdatei.
+   · Lehnt der Browser das Speichern ab, steht das sofort da.
+   Nichts davon gilt in der App (dort sichern Gerät, iCloud und Tageskopien) und auf claude.ai. */
+
+const imBrowser = () => !inApp && !db && typeof claude === "undefined";      // erst nach initStore verlässlich
+const ordnerGeht = () => !inApp && typeof window !== "undefined" && typeof window.showDirectoryPicker === "function";
+const ORDNER_HAUPT = "Filialplaner-Sicherung.json";
+const ORDNER_TAG = /^Filialplaner-Sicherung-\d{4}-\d{2}-\d{2}\.json$/;
+const ORDNER_TAGE = 30;                      // so viele Tageskopien bleiben im Ordner
+const SICHERUNG_ERINNERN = 7;                // Tage ohne Sicherung, bis das Dashboard erinnert
+const GESICHERT = LS + "gesichert";          // wann zuletzt gesichert wurde (Ordner oder Datei)
+const SICHERUNG_OK = LS + "sicherung-verstanden";
+const INSTALL_OK = LS + "installieren-verstanden";
+// iPad und iPhone im Browser. Das iPad gibt sich als Mac mit Fingerbedienung aus — „Macintosh“ muss
+// dabeistehen, sonst hält die Seite auch die Telefon-Vorschau eines Mac-Browsers für ein iPad.
+function istIos(nav){
+  const ua = String((nav && nav.userAgent) || "");
+  return /iPad|iPhone|iPod/.test(ua) || (/Macintosh/.test(ua) && nav.maxTouchPoints > 1);
+}
+const IOS_BROWSER = !inApp && typeof navigator !== "undefined" && istIos(navigator);
+
+let ordner = null;             // der gewählte Ordner
+let ordnerStand = "ohne";      // ohne · fragen (der Browser will die Erlaubnis neu) · bereit · fehler
+let ordnerUhr = null;
+let speicherVoll = false;      // der Browser hat das Speichern abgelehnt
+let sicherungStill = null;     // diese Meldung ist für jetzt bestätigt („Verstanden“)
+let installFrage = null;       // das Angebot des Browsers, die Seite zu installieren
+
+function ordnerSetzen(h, stand){ ordner = h; ordnerStand = h ? (stand || "bereit") : "ohne"; }
+
+/* ---- Was gesichert wird: alles, was dieser Browser an Filialen hat — das Format der Sicherungsdatei */
+function sicherungsPaket(){
+  const paket = {art:"filialplaner-sicherung", erstellt:new Date().toISOString(), filialen:{}};
+  lokaleFilialen().forEach(f => {
+    const roh = localStorage.getItem(LS + key(f.nr));
+    if (roh){ try { paket.filialen[key(f.nr)] = JSON.parse(roh); } catch(e){} }
+  });
+  // Hat der Browser das Speichern abgelehnt, steht der Stand von jetzt nur noch auf dem Bildschirm —
+  // dann gehört genau der in die Sicherung
+  if (speicherVoll && state.nr){
+    const jetzt = JSON.parse(JSON.stringify(state));
+    jetzt.geaendert = new Date().toISOString();
+    paket.filialen[key(state.nr)] = jetzt;
+  }
+  return paket;
+}
+// Was in einem Paket neuer ist als hier — oder hier fehlt
+function sicherungNeuer(paket){
+  return Object.entries((paket && paket.filialen) || {}).filter(([id, inhalt]) => {
+    if (!/^n\d+$/.test(id) || !inhalt || typeof inhalt !== "object") return false;
+    const da = localStorage.getItem(LS + id);
+    if (!da) return true;
+    try { return (inhalt.geaendert || "") > (JSON.parse(da).geaendert || ""); } catch(e){ return true; }
+  });
+}
+// Übernimmt aus einem Paket nur, was neuer ist → Zahl der Filialen
+function sicherungUebernehmen(paket){
+  const neu = sicherungNeuer(paket);
+  neu.forEach(([id, inhalt]) => {
+    localStorage.setItem(LS + id, JSON.stringify(inhalt));
+    merkeZugang(inhalt.nr || id.slice(1), inhalt.ort || "", inhalt.pw || "");
+  });
+  return neu.length;
+}
+function gesichertMerken(){
+  try { localStorage.setItem(GESICHERT, new Date().toISOString()); localStorage.removeItem(SICHERUNG_OK); } catch(e){}
+}
+const gesichertAm = () => { try { return localStorage.getItem(GESICHERT); } catch(e){ return null; } };
+
+/* ---- Der Ordner: Den Verweis hebt der Browser auf (IndexedDB), die Erlaubnis gibt die Leitung */
+function ordnerMerk(aktion, wert){
+  return new Promise((ok, nein) => {
+    let auf;
+    try { auf = indexedDB.open("filialplaner-ordner", 1); } catch(e){ return nein(e); }
+    auf.onupgradeneeded = () => auf.result.createObjectStore("merk");
+    auf.onerror = () => nein(auf.error);
+    auf.onsuccess = () => {
+      const t = auf.result.transaction("merk", aktion === "lesen" ? "readonly" : "readwrite"), s = t.objectStore("merk");
+      const name = WEBTEST ? "ordner-test" : "ordner";
+      const r = aktion === "lesen" ? s.get(name) : aktion === "setzen" ? s.put(wert, name) : s.delete(name);
+      t.oncomplete = () => { auf.result.close(); ok(aktion === "lesen" ? (r.result || null) : true); };
+      t.onerror = () => { auf.result.close(); nein(t.error); };
+    };
+  });
+}
+async function ordnerLesen(name){
+  try { return JSON.parse(await (await (await ordner.getFileHandle(name)).getFile()).text()); } catch(e){ return null; }
+}
+async function ordnerSchreiben(name, text){
+  const strom = await (await ordner.getFileHandle(name, {create: true})).createWritable();
+  await strom.write(text);
+  await strom.close();
+}
+
+/* Schreibt den Stand in den Ordner: die laufende Datei, die Tageskopie von heute — und räumt
+   Tageskopien weg, die älter sind als die letzten 30. Ohne Filialen wird nichts geschrieben:
+   Ein frischer Browser darf eine vorhandene Sicherung nie mit „nichts“ überschreiben. */
+async function ordnerSichern(){
+  ordnerUhr = null;
+  if (!ordner || ordnerStand === "fragen") return false;
+  const paket = sicherungsPaket();
+  if (!Object.keys(paket.filialen).length) return false;
+  try {
+    const text = JSON.stringify(paket, null, 2);
+    await ordnerSchreiben(ORDNER_HAUPT, text);
+    await ordnerSchreiben(`Filialplaner-Sicherung-${isoVon(new Date())}.json`, text);
+    const tage = [];
+    for await (const name of ordner.keys()){ if (ORDNER_TAG.test(name)) tage.push(name); }
+    for (const name of tage.sort().slice(0, Math.max(0, tage.length - ORDNER_TAGE))) await ordner.removeEntry(name);
+    if (ordnerStand === "fehler") sicherungStill = null;
+    ordnerStand = "bereit";
+    gesichertMerken();
+  } catch(e){
+    const neu = e && (e.name === "NotAllowedError" || e.name === "SecurityError") ? "fragen" : "fehler";
+    if (neu !== ordnerStand) sicherungStill = null;
+    ordnerStand = neu;
+  }
+  browserChip();
+  return ordnerStand === "bereit";
+}
+function ordnerSichernBald(){
+  if (!ordner || ordnerStand === "fragen") return;
+  clearTimeout(ordnerUhr);
+  ordnerUhr = setTimeout(ordnerSichern, 1500);
+}
+
+// Beim Start: Gibt es einen gemerkten Ordner, und gilt die Erlaubnis noch?
+async function ordnerLaden(){
+  if (!ordnerGeht()) return;
+  let h = null;
+  try { h = await ordnerMerk("lesen"); } catch(e){}
+  if (!h) return ordnerSetzen(null);
+  let erlaubt = false;
+  try { erlaubt = (await h.queryPermission({mode: "readwrite"})) === "granted"; } catch(e){}
+  ordnerSetzen(h, erlaubt ? "bereit" : "fragen");
+}
+
+/* Die Leitung wählt den Ordner (braucht einen Klick). Liegt dort schon eine Sicherung mit neuerem
+   Stand — neuer Rechner, neuer Browser —, wird gefragt; abgelehnt bleibt sie als eigene Datei liegen. */
+async function ordnerWaehlen(){
+  let h;
+  try { h = await window.showDirectoryPicker({id: "filialplaner", mode: "readwrite", startIn: "documents"}); }
+  catch(e){
+    if (!e || e.name !== "AbortError") alert("Der Browser lässt hier keinen Sicherungsordner zu.");
+    return false;
+  }
+  ordnerSetzen(h, "bereit");
+  sicherungStill = null;
+  try { await ordnerMerk("setzen", h); } catch(e){}
+  const da = await ordnerLesen(ORDNER_HAUPT);
+  const neuer = da && da.art === "filialplaner-sicherung" ? sicherungNeuer(da) : [];
+  let uebernommen = 0;
+  if (neuer.length){
+    const was = neuer.map(([id, f]) => "N " + (f.nr || id.slice(1)) + (f.ort ? " · " + f.ort : "")).join(", ");
+    if (confirm(`In diesem Ordner liegt schon eine Sicherung mit neuerem Stand: ${was}. Übernehmen?`)){
+      const offen = state.nr && neuer.some(([id]) => id === key(state.nr));
+      try { uebernommen = sicherungUebernehmen(da); } catch(e){ speicherMelden(true); }
+      if (offen){ const frisch = await ladeFiliale(state.nr); if (frisch) state = Object.assign(leer(), frisch); }
+    } else {
+      try { await ordnerSchreiben(`Filialplaner-Sicherung-vorher-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.json`, JSON.stringify(da, null, 2)); } catch(e){}
+    }
+  }
+  await ordnerSichern();
+  browserChip();
+  return {uebernommen};
+}
+// Nach einem Neustart fragt der Browser die Erlaubnis neu ab (braucht einen Klick)
+async function ordnerErlauben(){
+  if (!ordner) return false;
+  let erlaubt = false;
+  try { erlaubt = (await ordner.requestPermission({mode: "readwrite"})) === "granted"; } catch(e){}
+  ordnerStand = erlaubt ? "bereit" : "fragen";
+  if (erlaubt){ sicherungStill = null; await ordnerSichern(); }
+  browserChip();
+  return erlaubt;
+}
+async function ordnerTrennen(){
+  ordnerSetzen(null);
+  clearTimeout(ordnerUhr); ordnerUhr = null;
+  try { await ordnerMerk("loeschen"); } catch(e){}
+  browserChip();
+}
+
+/* ---- Speichern abgelehnt: sofort zeigen */
+function speicherMelden(abgelehnt){
+  if (abgelehnt === speicherVoll) return;
+  speicherVoll = abgelehnt;
+  sicherungStill = null;
+  browserChip();
+  if (abgelehnt){
+    kurzMelden("Nicht gespeichert — der Speicher des Browsers ist voll oder gesperrt.");
+    if (ansicht === "start") render();
+  }
+}
+
+// Das Schild oben rechts: wo die Daten liegen
+function browserChip(){
+  if (!imBrowser() || typeof document === "undefined") return;
+  const chip = document.getElementById("storeChip");
+  if (!chip) return;
+  const [text, klasse] = speicherVoll ? ["Nicht gespeichert", "chip schlecht"]
+    : ordner && ordnerStand === "bereit" ? ["Gesichert im Ordner", "chip live"]
+    : ordner && ordnerStand === "fragen" ? ["Sicherung wartet", "chip warn"]
+    : ordner && ordnerStand === "fehler" ? ["Sicherung fehlgeschlagen", "chip schlecht"]
+    : ["Nur auf diesem Gerät", "chip"];
+  chip.textContent = text; chip.className = klasse;
+}
+
+/* ---- Erinnerung auf dem Dashboard. → null oder {art, tage}
+   voll: Speichern abgelehnt · ordner: der Ordner wartet auf die Erlaubnis · fehler: Schreiben in den
+   Ordner schlug fehl · datei: seit „tage“ Tagen keine Sicherung (tage null: noch nie). */
+function sicherungFaellig(){
+  if (!imBrowser() || !state.nr) return null;
+  const art = speicherVoll ? "voll" : ordner && ordnerStand === "fragen" ? "ordner" : ordner && ordnerStand === "fehler" ? "fehler" : null;
+  if (art) return sicherungStill === art ? null : {art, tage: null};
+  if (ordner && ordnerStand === "bereit") return null;
+  const tageSeit = t => t ? Math.floor((Date.now() - new Date(t).getTime()) / 86400000) : null;
+  const zuletzt = gesichertAm();
+  let verstanden = null;
+  try { verstanden = localStorage.getItem(SICHERUNG_OK); } catch(e){}
+  // Maßstab ist das Jüngste aus: letzte Sicherung, letztes „Verstanden“ — und, wo nur die Datei von Hand
+  // bleibt, der Tag, an dem die Filiale angelegt wurde. Kann der Browser einen Ordner führen, gehört
+  // die Wahl zum Einrichten: Dann steht der Hinweis vom ersten Tag an da.
+  const angelegt = !ordnerGeht() && state.angelegt ? state.angelegt + "T00:00:00" : null;
+  const seit = [zuletzt, verstanden, angelegt].map(tageSeit).filter(n => n !== null);
+  if (seit.length && Math.min(...seit) < SICHERUNG_ERINNERN) return null;
+  return {art: "datei", tage: tageSeit(zuletzt)};
+}
+function sicherungVerstanden(art){
+  if (art === "datei"){ try { localStorage.setItem(SICHERUNG_OK, new Date().toISOString()); } catch(e){} }
+  else sicherungStill = art;
+}
+function sicherungHinweis(){
+  const f = sicherungFaellig();
+  if (!f) return null;
+  const [stufe, fett, rest] = {
+    voll:   ["bad",  "Nicht gespeichert.", "Der Speicher des Browsers ist voll oder gesperrt."],
+    ordner: ["warn", "Sicherungsordner erlauben.", "Der Browser fragt nach einem Neustart neu."],
+    fehler: ["bad",  "Sicherung fehlgeschlagen.", "Ist der Ordner noch erreichbar?"],
+    datei:  ["warn", f.tage === null ? "Noch keine Sicherung." : `Seit ${f.tage} Tagen keine Sicherung.`, "Im Browser liegen die Daten nur auf diesem Gerät."]
+  }[f.art];
+  const knopf = f.art === "ordner" ? ["erlauben", "Erlauben"] : f.art === "fehler" ? ["nochmal", "Erneut versuchen"]
+    : f.art === "datei" && ordnerGeht() ? ["waehlen", "Sicherungsordner wählen"] : ["datei", "Sicherungsdatei anlegen"];
+  const box = el(`<div class="note ${stufe}" style="margin-bottom:14px"><span class="ic">!</span>
+    <span><b>${fett}</b> ${rest}
+    <span class="knopfreihe"><button class="btn ghost small" type="button" data-tun="${knopf[0]}">${knopf[1]}</button>
+      <button class="btn ghost small" type="button" data-verstanden>Verstanden</button></span></span></div>`);
+  box.querySelector("[data-tun]").onclick = async () => {
+    if (knopf[0] === "erlauben") await ordnerErlauben();
+    else if (knopf[0] === "nochmal") await ordnerSichern();
+    else if (knopf[0] === "waehlen") await ordnerWaehlen();
+    else await sicherungsdateiAnlegen();
+    render();
+  };
+  box.querySelector("[data-verstanden]").onclick = () => { sicherungVerstanden(f.art); render(); };
+  return box;
+}
+
+// Die Sicherungsdatei von Hand (im Browser: Download, auf dem iPad: Teilen) → Zahl der Filialen;
+// null, wenn auf dem iPad im Teilen-Blatt abgebrochen wurde (dann gilt nichts als gesichert)
+async function sicherungsdateiAnlegen(){
+  const paket = sicherungsPaket();
+  const raus = await anbieten(new Blob([JSON.stringify(paket, null, 2)], {type:"application/json"}),
+                              "Filialplaner-Sicherung-" + isoVon(new Date()) + ".json");
+  if (raus === false) return null;
+  gesichertMerken();
+  return Object.keys(paket.filialen).length;
+}
+
+/* ---- Seite „Sicherung“: Ordner und Installieren */
+const zeitText = iso => new Date(iso).toLocaleString("de-DE", {day: "numeric", month: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit"});
+
+function ordnerKachel(){
+  const k = el(`<div class="wh-kachel"><span class="eyebrow">Im Browser</span>
+    <h3>Sicherungsordner${infoHtml("Nach jeder Änderung schreibt die Seite eine Sicherungsdatei in diesen Ordner und behält 30 Tageskopien. Am besten ein eigener Ordner, zum Beispiel „Filialplaner-Sicherung“ — auch auf einem USB-Stick. Zurückholen: „Sicherungsdatei einlesen“.", "Sicherungsordner")}</h3>
+    <p class="wh-stand" data-stand></p><div class="knopfreihe" data-knoepfe></div></div>`);
+  const zuletzt = gesichertAm();
+  const name = ordner ? `„${esc(ordner.name || "Ordner")}“` : "";
+  k.querySelector("[data-stand]").innerHTML = !ordnerGeht()
+      ? "Dieser Browser kann nicht selbst in einen Ordner sichern. " + (zuletzt ? `Letzte Sicherungsdatei: ${esc(zeitText(zuletzt))}.` : "Noch keine Sicherungsdatei angelegt.")
+    : !ordner ? "Noch kein Ordner gewählt."
+    : ordnerStand === "bereit" ? `Ordner ${name}${zuletzt ? " · zuletzt gesichert " + esc(zeitText(zuletzt)) : ""}.`
+    : ordnerStand === "fragen" ? `Ordner ${name} wartet auf deine Erlaubnis.`
+    : `In den Ordner ${name} konnte nicht geschrieben werden.`;
+  const reihe = k.querySelector("[data-knoepfe]");
+  const knopf = (merkmal, text, tun, voll) => {
+    const b = el(`<button class="btn ${voll ? "" : "ghost "}small" type="button" data-${merkmal}>${text}</button>`);
+    b.onclick = async () => { await tun(); render(); };
+    reihe.appendChild(b);
+  };
+  if (!ordnerGeht()){ reihe.remove(); return k; }
+  // Jeder Knopf sagt, was geschehen ist — die Zeile darüber sieht nach „Jetzt sichern“ oft gleich aus
+  const waehlen = async () => { if (await ordnerWaehlen()) kurzMelden(ordnerStand === "bereit" ? `Gesichert im Ordner „${ordner.name || "Ordner"}“.` : "In den Ordner konnte nicht geschrieben werden."); };
+  const jetzt = async () => kurzMelden(await ordnerSichern() ? "Gesichert." : !Object.keys(sicherungsPaket().filialen).length ? "Noch nichts zu sichern." : "Sicherung fehlgeschlagen.");
+  if (!ordner) knopf("waehlen", "Sicherungsordner wählen", waehlen, true);
+  else {
+    if (ordnerStand === "fragen") knopf("erlauben", "Erlauben", async () => { kurzMelden(await ordnerErlauben() ? "Gesichert." : "Der Browser hat die Erlaubnis nicht gegeben."); }, true);
+    else knopf("jetzt", ordnerStand === "fehler" ? "Erneut versuchen" : "Jetzt sichern", jetzt, ordnerStand === "fehler");
+    knopf("waehlen", "Anderen Ordner wählen", waehlen);
+    knopf("trennen", "Trennen", async () => { if (confirm("Den Sicherungsordner trennen? Die Dateien im Ordner bleiben liegen, neue kommen nicht mehr dazu.")) await ordnerTrennen(); });
+  }
+  return k;
+}
+
+const installiert = () => typeof window !== "undefined" && ((window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || (typeof navigator !== "undefined" && navigator.standalone === true));
+
+/* iPad und iPhone: Im Browser räumt Safari die Daten einer Seite weg, die sieben Tage nicht benutzt
+   wurde. Die installierte Seite („Zum Home-Bildschirm“) behält sie — und hat einen eigenen Speicher.
+   Deshalb: erst installieren, dann die Filiale anlegen. Der Hinweis steht auf Anmeldung und Dashboard. */
+function installHinweis(){
+  if (!IOS_BROWSER || !imBrowser() || installiert()) return null;
+  try { if (localStorage.getItem(INSTALL_OK)) return null; } catch(e){}
+  const box = el(`<div class="note warn" style="margin-bottom:14px"><span class="ic">!</span>
+    <span><b>Erst zum Home-Bildschirm hinzufügen.</b> Sonst kann Safari die Daten löschen.${infoHtml("In Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“ — steht es nicht da, erst „Mehr anzeigen“. Im Browser löscht Safari die Daten einer Seite, die sieben Tage nicht benutzt wurde. Die installierte App behält sie. Sie hat einen eigenen Speicher: Die Filiale erst dort anlegen — oder mit einer Sicherungsdatei mitnehmen.", "Zum Home-Bildschirm")}
+    <span class="knopfreihe"><button class="btn ghost small" type="button" data-verstanden>Verstanden</button></span></span></div>`);
+  box.querySelector("[data-verstanden]").onclick = () => { try { localStorage.setItem(INSTALL_OK, "1"); } catch(e){} box.remove(); };
+  return box;
+}
+
+function installKachel(){
+  const k = el(`<div class="wh-kachel"><span class="eyebrow">Im Browser</span>
+    <h3>Als App installieren${infoHtml("Installiert startet der Filialplaner wie ein Programm aus dem Startmenü oder vom Home-Bildschirm — auch ohne Internet. Die Daten bleiben dieselben.", "Als App installieren")}</h3>
+    <p class="wh-stand">${installiert() ? "Ist auf diesem Gerät installiert." + (IOS_BROWSER ? " Wer das Symbol löscht, löscht auch die Daten — vorher eine Sicherungsdatei anlegen." : "")
+      : installFrage ? "Noch nicht installiert."
+      : IOS_BROWSER ? "In Safari auf „Teilen“ tippen, dann „Zum Home-Bildschirm“ — steht es nicht da, erst „Mehr anzeigen“. Die installierte App hat einen eigenen Speicher: Daten mit einer Sicherungsdatei mitnehmen."
+      : "Im Menü des Browsers „Installieren“ oder „App installieren“ wählen (Chrome, Edge)."}</p></div>`);
+  if (installFrage && !installiert()){
+    const b = el(`<button class="btn small" type="button" data-installieren>Installieren</button>`);
+    b.onclick = async () => {
+      const frage = installFrage;
+      installFrage = null;
+      try { frage.prompt(); await frage.userChoice; } catch(e){}
+      render();
+    };
+    k.appendChild(b);
+  }
+  return k;
+}
+
+/* ---- Neue Fassung: Im Browser kommt sie beim Neuladen — die Seite sagt, wenn eine da ist */
+const fassungHier = () => {
+  if (typeof document === "undefined") return "";
+  const m = document.querySelector('meta[name="fassung"]');
+  const f = m && m.getAttribute && m.getAttribute("content");
+  return typeof f === "string" ? f : "";
+};
+// 2026-12-15-2 gegen 2026-12-14-7: erst der Tag, dann die laufende Nummer
+function fassungNeuer(a, b){
+  const teile = f => { const m = /^(\d{4}-\d{2}-\d{2})-(\d+)/.exec(String(f || "")); return m ? [m[1], +m[2]] : null; };
+  const x = teile(a), y = teile(b);
+  if (!x || !y) return false;
+  return x[0] > y[0] || (x[0] === y[0] && x[1] > y[1]);
+}
+const NETZ_AN = () => typeof location !== "undefined" && (location.protocol === "https:" || /[?&]sw=1(&|$)/.test(location.search || ""));
+
+async function fassungPruefen(){
+  if (!NETZ_AN()) return;
+  try {
+    const r = await fetch("fassung.json", {cache: "no-store"});
+    if (!r.ok) return;
+    const neu = (await r.json()).fassung;
+    if (!fassungNeuer(neu, fassungHier())) return;
+    // je Fassung nur einmal melden: Der Server liefert die neue Seite manchmal erst Minuten später
+    try { if (sessionStorage.getItem("filialplaner:fassung-gemeldet") === neu) return; sessionStorage.setItem("filialplaner:fassung-gemeldet", neu); } catch(e){}
+    const alt = document.getElementById("neueFassung");
+    if (alt) alt.remove();
+    const h = el(`<div class="fassungshinweis mit-knopf" id="neueFassung" role="status"><span>Neue Fassung verfügbar.</span>
+      <button class="btn small hell" type="button" data-laden>Neu laden</button>
+      <button class="btn small hell" type="button" data-spaeter>Später</button></div>`);
+    h.querySelector("[data-laden]").onclick = () => location.reload();
+    h.querySelector("[data-spaeter]").onclick = () => h.remove();
+    document.body.appendChild(h);
+  } catch(e){}
+}
+
+/* ---- Start im Browser (aus initStore) */
+async function browserStart(){
+  browserChip();
+  window.addEventListener("beforeinstallprompt", e => { e.preventDefault(); installFrage = e; if (ansicht === "sicherung") render(); });
+  window.addEventListener("appinstalled", () => { installFrage = null; if (ansicht === "sicherung") render(); });
+  // Der Browser soll die Daten nicht von sich aus wegräumen, wenn der Platz knapp wird
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch(e){}
+  // Wird das Fenster verlassen, bevor die Sicherung geschrieben ist: jetzt schreiben
+  let geprueft = Date.now();
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden){ if (ordnerUhr){ clearTimeout(ordnerUhr); ordnerSichern(); } return; }
+    // Wieder da (die installierte Seite bleibt oft tagelang offen): höchstens stündlich nach einer neuen Fassung sehen
+    if (Date.now() - geprueft > 3600000){ geprueft = Date.now(); fassungPruefen(); }
+  });
+  // Ohne Netz startbar (nur unter der Webadresse; lokal mit ?sw=1)
+  try { if (NETZ_AN() && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {}); } catch(e){}
+  await ordnerLaden();
+  browserChip();
+  if (ordner && ansicht !== "anmeldung") render();
+  fassungPruefen();
 }
 
 // ==== app/26-bausteine.js ====
@@ -10421,6 +10856,9 @@ function anmeldung(){
     <div id="liste"></div>
   </div>`);
 
+  const erst = installHinweis();               // iPad im Browser: erst installieren, dann anlegen
+  if (erst) p.querySelector(".head").after(erst);
+
   let modus = "anmelden";
   const nrF = p.querySelector("#nr"), pwF = p.querySelector("#pw"), pw2F = p.querySelector("#pw2"), codeF = p.querySelector("#code");
   const fehlerZeigen = txt => { fehler = txt; p.querySelector("#err").textContent = txt; };
@@ -10463,7 +10901,8 @@ function anmeldung(){
     if (!nr) return fehlerZeigen("Bitte eine Filialnummer eintragen.");
     if (!pw) return fehlerZeigen("Bitte das Kennwort eintragen.");
     const vorhanden = await ladeFiliale(nr);
-    if (!vorhanden) return fehlerZeigen(`Für N ${nr} gibt es noch keinen Bereich. Lege ihn unter „Neue Filiale“ an.`);
+    if (!vorhanden) return fehlerZeigen(`Für N ${nr} gibt es noch keinen Bereich. Lege ihn unter „Neue Filiale“ an`
+      + (imBrowser() ? " — oder lies unter „Gespeicherte Filialen“ eine Sicherung ein." : "."));
     if (vorhanden.pw !== await hash(nr + ":" + pw)) return fehlerZeigen(vorhanden.wh
       ? "Das Kennwort stimmt nicht. Vergessen? Mit dem Wiederherstellungscode lässt sich ein neues setzen."
       : "Das Kennwort stimmt nicht.");
@@ -10511,8 +10950,27 @@ function anmeldung(){
     box.innerHTML = "";
     if (!offen) return;
     const liste = inApp ? await bekannteFilialen() : lokaleFilialen();
+    // Browser-Fassung: Auf einem neuen Gerät kommen die Daten hier zurück — aus einer Sicherungsdatei
+    // oder aus dem Sicherungsordner (der dann gleich wieder verbunden ist)
+    const zurueckholen = () => {
+      if (!imBrowser()) return;
+      const k = sicherungsKnoepfe();
+      if (!liste.length) k.querySelector("#sichAus").remove();
+      if (ordnerGeht() && !ordner){
+        const b = el(`<button class="btn ghost small" type="button" data-ordner>Sicherungsordner verbinden</button>`);
+        b.onclick = async () => {
+          const r = await ordnerWaehlen();
+          if (!r) return;
+          render();
+          kurzMelden(r.uebernommen ? r.uebernommen + (r.uebernommen === 1 ? " Filiale" : " Filialen") + " aus dem Ordner geholt. Jetzt anmelden." : "Sicherungsordner verbunden.");
+        };
+        k.querySelector("#sichHinweis").before(b);
+      }
+      box.appendChild(k);
+    };
     if (!liste.length){
       box.appendChild(el(`<p class="empty">Keine gespeicherten Filialen.</p>`));
+      zurueckholen();
       return;
     }
     box.appendChild(el(`<h3 style="margin:18px 0 8px">Gespeicherte Filialen${infoHtml("Zum Öffnen oben anmelden. Löschen entfernt alle Daten dieser Filiale.", "Gespeicherte Filialen")}</h3>`));
@@ -10536,7 +10994,8 @@ function anmeldung(){
     box.appendChild(el(`<div class="note ok" style="margin-top:14px"><span class="ic">✓</span>
       <span>${inApp
         ? "Deine Filialen werden automatisch gesichert — bei jeder Änderung auf dem Gerät und in iCloud, dazu jeden Tag eine Kopie, die vier Monate aufgehoben wird."
-        : "Im Browser liegen die Daten nur in diesem Browser. In der Kachel „Sicherung“ lässt sich eine Sicherungsdatei anlegen."}</span></div>`));
+        : "Im Browser liegen die Daten nur in diesem Browser. Eine Sicherungsdatei nimmt sie auf ein anderes Gerät mit."}</span></div>`));
+    zurueckholen();
   };
 
   umschalten("anmelden");
@@ -10582,14 +11041,8 @@ function sicherungsKnoepfe(){
 
   k.querySelector("#sichAus").onclick = async () => {
     if (inApp){ await appRuf("sicherungSpeichern", {}); return; }
-    const paket = {art:"filialplaner-sicherung", erstellt:new Date().toISOString(), filialen:{}};
-    lokaleFilialen().forEach(f => {
-      const roh = localStorage.getItem(LS + key(f.nr));
-      if (roh){ try { paket.filialen[key(f.nr)] = JSON.parse(roh); } catch(e){} }
-    });
-    const name = "Filialplaner-Sicherung-" + new Date().toISOString().slice(0,10) + ".json";
-    anbieten(new Blob([JSON.stringify(paket, null, 2)], {type:"application/json"}), name);
-    sagen((n => n + (n === 1 ? " Filiale" : " Filialen") + " gespeichert.")(Object.keys(paket.filialen).length));
+    const n = await sicherungsdateiAnlegen();
+    if (n !== null) sagen(n + (n === 1 ? " Filiale" : " Filialen") + " gespeichert.");
   };
 
   k.querySelector("#sichEin").onclick = async () => {
@@ -10608,17 +11061,15 @@ function sicherungsKnoepfe(){
       try {
         const paket = JSON.parse(await datei.text());
         if (paket.art !== "filialplaner-sicherung") return sagen("Das ist keine Filialplaner-Sicherung.");
-        let n = 0;
-        for (const [id, inhalt] of Object.entries(paket.filialen || {})){
-          const da = localStorage.getItem(LS + id);
-          const neuer = !da || (inhalt.geaendert || "") > (JSON.parse(da).geaendert || "");
-          if (!neuer) continue;
-          localStorage.setItem(LS + id, JSON.stringify(inhalt));
-          merkeZugang(inhalt.nr || id.slice(1), inhalt.ort || "", inhalt.pw || "");
-          n++;
-        }
-        sagen(n ? n + (n === 1 ? " Filiale" : " Filialen") + " eingelesen." : "Nichts übernommen — die Sicherung war nicht neuer.");
-        if (n) render();
+        // Ist die offene Filiale dabei, gilt danach ihr neuer Stand — sonst schriebe das nächste Speichern den alten zurück
+        const offen = state.nr && sicherungNeuer(paket).some(([id]) => id === key(state.nr));
+        const n = sicherungUebernehmen(paket);
+        if (offen){ const frisch = await ladeFiliale(state.nr); if (frisch) state = Object.assign(leer(), frisch); }
+        ordnerSichernBald();
+        const text = n ? n + (n === 1 ? " Filiale" : " Filialen") + " eingelesen." : "Nichts übernommen — die Sicherung war nicht neuer.";
+        sagen(text);
+        // neu zeichnen nimmt die Zeile neben dem Knopf mit — deshalb zusätzlich als Meldung
+        if (n){ render(); kurzMelden(ansicht === "anmeldung" ? text + " Jetzt anmelden." : text); }
       } catch(e){ sagen("Die Datei ließ sich nicht lesen."); }
     };
     feld.click();
@@ -12367,6 +12818,10 @@ function startseite(o){
   }
   const warnung = archivHinweis();
   if (warnung) p.appendChild(warnung);
+  const sicherung = sicherungHinweis();          // nur im Browser: Sicherungsordner, Sicherungsdatei
+  if (sicherung) p.appendChild(sicherung);
+  const erst = installHinweis();                 // iPad im Browser: zum Home-Bildschirm
+  if (erst) p.appendChild(erst);
 
   if (!nurPlan){
     const oben = el(`<div class="startraster"></div>`);
@@ -13066,7 +13521,7 @@ function sicherungsAnsicht(){
     <div class="head"><span class="eyebrow">Sicherung</span>
       <h1 style="margin-top:4px">Daten sichern und zurückholen${infoHtml((inApp
         ? "Die App sichert jede Änderung selbst — auf dem Gerät, in iCloud und täglich als Kopie, die vier Monate bleibt (auch von gelöschten Filialen). Eine Sicherungsdatei brauchst du nur für eine Kopie außerhalb der App."
-        : "Im Browser liegen die Daten nur in diesem Browser auf diesem Gerät — eine Sicherungsdatei von Zeit zu Zeit ist ratsam.")
+        : "Im Browser liegen die Daten nur in diesem Browser auf diesem Gerät. Ein Sicherungsordner oder eine Sicherungsdatei von Zeit zu Zeit schützt sie.")
         + " Beim Einlesen wird nur übernommen, was neuer ist.", "Sicherung")}</h1></div>
     <div id="knoepfe"></div>
     <div id="orte"></div>
@@ -13076,6 +13531,7 @@ function sicherungsAnsicht(){
     infoHtml("Sie würden echte und Testdaten vermischen.", "Testfassung")}</p>`));
   else p.querySelector("#knoepfe").appendChild(sicherungsKnoepfe());
   p.querySelector("#orte").before(whKachel());
+  if (imBrowser()){ p.querySelector("#orte").before(ordnerKachel()); p.querySelector("#orte").before(installKachel()); }
   if (inApp && (werkzeuge || TESTMODUS)) p.querySelector("#orte").before(testfassungKasten());
   (async () => {
     const liste = inApp ? await bekannteFilialen() : lokaleFilialen();
@@ -15007,6 +15463,14 @@ async function anbieten(blob, name){
     const dl = (typeof claude !== "undefined" && claude.use) ? await claude.use("downloads") : null;
     if (dl){ await dl.save({filename:name, data:blob}); return; }
   } catch(e){ /* Fallback */ }
+  // iPad und iPhone im Browser: „Teilen“ legt die Datei in „Dateien“ ab, druckt oder schickt sie —
+  // ein Download landet in der installierten Web-App je nach iOS-Fassung im Nichts
+  if (IOS_BROWSER && navigator.canShare){
+    try {
+      const datei = new File([blob], name, {type: blob.type || "application/octet-stream"});
+      if (navigator.canShare({files: [datei]})){ await navigator.share({files: [datei]}); return; }
+    } catch(e){ if (e && e.name === "AbortError") return false; }      // abgebrochen: nichts weiter (→ false); sonst der Download
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url; a.download = name; document.body.appendChild(a); a.click();
@@ -15031,10 +15495,11 @@ function fussZeichnen(){
   if (state.nr && ansicht !== "anmeldung"){
     teile.push((BUNDESLAENDER.find(([k]) => k === landVon()) || [, ""])[1]);
   }
-  if (inApp && window.appFassung){
+  const fassung = inApp ? window.appFassung : (imBrowser() ? fassungHier() : "");
+  if (fassung){
     // 2026-11-06-4 → „Fassung vom 6.11.2026“
-    const t = /^(\d{4})-(\d{2})-(\d{2})/.exec(window.appFassung);
-    teile.push("Fassung " + (t ? "vom " + (+t[3]) + "." + (+t[2]) + "." + t[1] : window.appFassung));
+    const t = /^(\d{4})-(\d{2})-(\d{2})/.exec(fassung);
+    teile.push("Fassung " + (t ? "vom " + (+t[3]) + "." + (+t[2]) + "." + t[1] : fassung));
   }
   f.textContent = teile.filter(Boolean).join(" · ");
 }
@@ -15069,6 +15534,18 @@ if (TESTMODUS){
   const messen = () => document.body.style.setProperty("--band", (getComputedStyle(band).position === "sticky" ? band.offsetHeight : 0) + "px");
   messen(); window.addEventListener("resize", messen);
   band.querySelector("#testZurueck").onclick = () => testfassungVerlassen();
+}
+
+/* Browser-Testfassung (…/test/): dasselbe Band — hier mit eigenen Testdaten, zurück geht es über die Adresse */
+if (WEBTEST){
+  const band = el(`<div class="testband" role="status"><b>Testfassung</b>
+    <span>Im Browser mit eigenen Testdaten — getrennt von der stabilen Fassung.</span>
+    <button class="btn small hell" type="button" data-stabil>Zur stabilen Fassung</button></div>`);
+  document.querySelector(".markenband").after(band);
+  document.body.classList.add("mit-testband");
+  const messen = () => document.body.style.setProperty("--band", (getComputedStyle(band).position === "sticky" ? band.offsetHeight : 0) + "px");
+  messen(); window.addEventListener("resize", messen);
+  band.querySelector("[data-stabil]").onclick = () => { location.href = "../filialplaner.html"; };
 }
 
 window.appNeueFassung = function(name){
